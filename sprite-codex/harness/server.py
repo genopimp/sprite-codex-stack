@@ -5,9 +5,12 @@ stdlib http.server only, in the style of D:\\LLM\\monitor\\server.py.
 Serves harness\\static\\index.html plus a small JSON API:
 
   GET  /api/health         -> {"status": "ok", ...}
+  GET  /api/llm-health     -> ?target=local|monolith (or ?url=http(s)://...)
+                              quick llama-server health probe
   GET  /api/runs           -> past + current runs (newest first)
   GET  /api/runs/<id>      -> run state, log tail, ranked results
-  POST /api/start          -> {source, variants, size, rewrite?}
+  POST /api/start          -> {source, variants, size, rewrite?,
+                               llm_target?: "local"|"monolith", llm_url?}
   POST /api/cancel         -> cancel the active run
   POST /api/upload         -> multipart file OR raw body + X-Filename
   GET  /api/sources        -> quick-picks + repo source files + uploads
@@ -190,6 +193,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._send_file(index, "text/html; charset=utf-8")
                 if path == "/api/health":
                     return self._api_health()
+                if path == "/api/llm-health":
+                    return self._api_llm_health(parse_qs(parsed.query))
                 if path == "/api/runs":
                     return self._send_json({"runs": runner.list_runs(runs_dir)})
                 if path.startswith("/api/runs/"):
@@ -217,6 +222,17 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 "run_active": bool(getattr(manager, "busy", lambda: False)()),
                 "runs_dir": str(runs_dir),
             })
+
+        def _api_llm_health(self, query: dict):
+            target = (query.get("target") or [None])[0]
+            url = (query.get("url") or [None])[0]
+            try:
+                info = runner.check_llm_health(target, url, timeout=3.0)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            info["targets"] = dict(runner.LLM_TARGETS)
+            info["default_target"] = runner.DEFAULT_LLM_TARGET
+            self._send_json(info)
 
         def _api_run(self, run_id: str):
             run_id = unquote(run_id).strip()
@@ -354,16 +370,24 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             variants = _parse_variants(body.get("variants"), 2)
             size = _parse_size(body.get("size"), (64, 64))
             rewrite = bool(body.get("rewrite", True))
+            llm_target = body.get("llm_target", runner.DEFAULT_LLM_TARGET)
+            llm_url = body.get("llm_url")
+            try:
+                llm_target, llm_url = runner.resolve_llm(llm_target, llm_url)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
             try:
                 run_id = manager.start(str(source), variants=variants,
-                                       size=size, rewrite=rewrite)
+                                       size=size, rewrite=rewrite,
+                                       llm_target=llm_target, llm_url=llm_url)
             except RuntimeError as exc:
                 return self._send_error_json(409, str(exc))
             except Exception as exc:  # noqa: BLE001
                 return self._send_error_json(500, f"start failed: {exc}")
             self._send_json({"ok": True, "run_id": run_id,
                              "source": str(source), "variants": variants,
-                             "size": list(size), "rewrite": rewrite})
+                             "size": list(size), "rewrite": rewrite,
+                             "llm_target": llm_target, "llm_url": llm_url})
 
         def _api_cancel(self):
             try:

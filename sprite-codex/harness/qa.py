@@ -59,11 +59,13 @@ def image_to_data_uri(img) -> str:
     return f"data:image/png;base64,{b64}"
 
 
-def ask_qwen_score(description: str, data_uri: str, timeout: float = 180.0) -> dict:
-    """Call local Qwen chat completions with the image + rubric. Returns the
-    raw assistant text; raises on transport failure (caller records error)."""
+def ask_qwen_score(description: str, data_uri: str, timeout: float = 180.0,
+                   base_url: str | None = None) -> dict:
+    """Call Qwen chat completions (local by default, or base_url e.g.
+    Monolith) with the image + rubric. Returns the raw assistant text;
+    raises on transport failure (caller records error)."""
     resp = http_json_post(
-        LLAMA_URL + "/v1/chat/completions",
+        (base_url or LLAMA_URL).rstrip("/") + "/v1/chat/completions",
         {
             "messages": [
                 {"role": "system", "content": RUBRIC},

@@ -86,6 +86,30 @@
   .notes { font-size: 11.5px; color: var(--dim); font-style: italic; margin-top: 6px; }
   .err { color: var(--bad); font-size: 12px; }
   .empty { color: var(--dim); padding: 30px; text-align: center; }
+  /* LLM selector + health badge */
+  .llmopts { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .pill {
+    display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 10px;
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 20px;
+    color: var(--text); font-size: 12.5px; cursor: pointer;
+  }
+  .pill:hover { border-color: var(--accent); }
+  .pill input { accent-color: var(--accent); margin: 0; }
+  .pill:has(input:checked) { border-color: var(--accent); background: #26243d; }
+  .pill .tag { color: var(--dim); font-size: 11px; margin-left: auto; }
+  .llmhealth { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .healthbadge {
+    display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px;
+    border-radius: 20px; font-size: 12px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--dim); flex: 1; min-width: 0;
+  }
+  .healthbadge .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); flex: none; }
+  .healthbadge.ok { color: var(--ok); border-color: #2c5539; }
+  .healthbadge.ok .dot { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .healthbadge.loading { color: var(--warn); border-color: #5c4a22; }
+  .healthbadge.loading .dot { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+  .healthbadge.offline { color: var(--bad); border-color: #6b2f38; }
+  .healthbadge.offline .dot { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
   #toast {
     position: fixed; bottom: 18px; right: 18px; background: var(--panel2);
     border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px;
@@ -121,6 +145,17 @@
           <label for="size">Size</label>
           <input type="text" id="size" value="64x64">
         </div>
+      </div>
+      <label>LLM for prompt prep &amp; visual QA</label>
+      <div class="llmopts" id="llmopts">
+        <label class="pill"><input type="radio" name="llmtarget" value="local" checked>
+          Local (Alienware &middot; 127.0.0.1:8080)<span class="tag">default</span></label>
+        <label class="pill"><input type="radio" name="llmtarget" value="monolith">
+          Monolith (Remote &middot; 192.168.53.51:8080)</label>
+      </div>
+      <div class="llmhealth">
+        <span class="healthbadge" id="llmhealth" title=""><span class="dot"></span><span id="llmhealthtext">Checking&hellip;</span></span>
+        <button class="small" id="btnllmcheck" type="button" title="Re-check the selected LLM">Check</button>
       </div>
       <div class="btnrow">
         <button class="primary" id="btnstart">Start Run</button>
@@ -177,6 +212,7 @@ const state = {
   runId: null, results: [], sortBy: "overall",
   search: "", minScore: 0, banded: false,
   poll: null,
+  llmTarget: "local", llmHealthSeq: 0, llmHealthTimer: null,
 };
 const $ = id => document.getElementById(id);
 
@@ -330,6 +366,43 @@ async function refreshRuns() {
   } catch (e) { /* server starting */ }
 }
 
+// ---------------------------------------------------------------- LLM selector + health
+function selectedLlmTarget() {
+  const el = document.querySelector('input[name="llmtarget"]:checked');
+  return el ? el.value : "local";
+}
+function setLlmBadge(cls, text, title) {
+  const b = $("llmhealth");
+  b.className = "healthbadge" + (cls ? " " + cls : "");
+  $("llmhealthtext").textContent = text;
+  b.title = title || text;
+}
+async function checkLlmHealth() {
+  const target = selectedLlmTarget();
+  state.llmTarget = target;
+  const seq = ++state.llmHealthSeq;
+  setLlmBadge("", "Checking\u2026");
+  try {
+    const data = await api("/api/llm-health?target=" + encodeURIComponent(target));
+    if (seq !== state.llmHealthSeq) return; // a newer check superseded this one
+    if (data.status === "ok") {
+      setLlmBadge("ok", "Up" + (data.message && data.message !== "Up"
+        ? " \u00b7 " + data.message.replace(/^Up\s*\u00b7\s*/, "") : ""), data.url);
+    } else if (data.status === "loading") {
+      setLlmBadge("loading", data.message || "Loading", data.url);
+    } else {
+      setLlmBadge("offline", data.message || "Offline \u2014 needs to be started", data.url);
+    }
+  } catch (e) {
+    if (seq !== state.llmHealthSeq) return;
+    setLlmBadge("offline", "Health check failed: " + e.message);
+  }
+}
+document.querySelectorAll('input[name="llmtarget"]').forEach(r => {
+  r.addEventListener("change", () => { if (r.checked) checkLlmHealth(); });
+});
+$("btnllmcheck").addEventListener("click", () => checkLlmHealth());
+
 // ---------------------------------------------------------------- actions
 async function doUpload() {
   const f = $("fileupload").files[0];
@@ -350,6 +423,7 @@ $("btnstart").addEventListener("click", async () => {
       source: source,
       variants: parseInt($("variants").value, 10) || 2,
       size: $("size").value.trim() || "64x64",
+      llm_target: selectedLlmTarget(),
     };
     const data = await api("/api/start", {
       method: "POST",
@@ -396,6 +470,8 @@ $("btntoggle").addEventListener("click", () => {
 // ---------------------------------------------------------------- boot
 (async function boot() {
   renderPipeline("idle", {});
+  checkLlmHealth();
+  state.llmHealthTimer = setInterval(checkLlmHealth, 20000);
   await refreshRuns();
   if ($("runsel").options.length) refreshRun($("runsel").value);
   else setInterval(refreshRuns, 10000);

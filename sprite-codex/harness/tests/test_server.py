@@ -43,7 +43,8 @@ class FakeManager:
     def busy(self):
         return self._busy
 
-    def start(self, source, variants=2, size=(64, 64), rewrite=True):
+    def start(self, source, variants=2, size=(64, 64), rewrite=True,
+              llm_target="local", llm_url=None):
         if self._busy:
             raise RuntimeError("a run is already in progress")
         self._n += 1
@@ -54,7 +55,8 @@ class FakeManager:
         (self.runs_dir / rid / "state.json").write_text(
             json.dumps(self.state), encoding="utf-8")
         self.started.append({"source": source, "variants": variants,
-                             "size": tuple(size), "rewrite": rewrite})
+                             "size": tuple(size), "rewrite": rewrite,
+                             "llm_target": llm_target, "llm_url": llm_url})
         self._busy = True
         return rid
 

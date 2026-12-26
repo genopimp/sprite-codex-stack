@@ -42,20 +42,27 @@ def http_json_get(url: str, timeout: float = 5.0):
         return json.loads(body) if body.strip() else None
 
 
-def llama_is_up(timeout: float = 3.0) -> bool:
+def _base(base_url: str | None = None) -> str:
+    """Selected llama-server base URL (defaults to local Alienware)."""
+    return (base_url or LLAMA_URL).rstrip("/")
+
+
+def llama_is_up(timeout: float = 3.0, base_url: str | None = None) -> bool:
     try:
-        h = http_json_get(LLAMA_URL + "/health", timeout=timeout)
+        h = http_json_get(_base(base_url) + "/health", timeout=timeout)
         return bool(h and h.get("status") == "ok")
     except Exception:  # noqa: BLE001
         return False
 
 
-def rewrite_prompt(raw_description: str, timeout: float = 90.0) -> str | None:
-    """Ask local Qwen to turn a raw description into a crisp SDXL subject
-    prompt. Returns None on any failure (caller falls back to source text)."""
+def rewrite_prompt(raw_description: str, timeout: float = 90.0,
+                   base_url: str | None = None) -> str | None:
+    """Ask Qwen (local by default, or base_url e.g. Monolith) to turn a raw
+    description into a crisp SDXL subject prompt. Returns None on any failure
+    (caller falls back to source text)."""
     try:
         resp = http_json_post(
-            LLAMA_URL + "/v1/chat/completions",
+            _base(base_url) + "/v1/chat/completions",
             {
                 "messages": [
                     {"role": "system", "content": REWRITE_SYSTEM},

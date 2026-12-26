@@ -20,6 +20,7 @@ import traceback
 from collections import deque
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 import clip_trim
 import manifest_builder
@@ -37,6 +38,15 @@ START_QWEN = r"D:\LLM\start-qwen4.ps1"
 U2NET_HOME = r"D:\LLM\art-gen\u2net-cache"
 HF_HOME = r"D:\LLM\art-gen\hf-cache"
 LLAMA_HEALTH_URL = "http://127.0.0.1:8080/health"
+
+# LLM endpoints the harness can use for prompt rewriting + visual QA.
+LLM_TARGETS = {
+    "local": "http://127.0.0.1:8080",       # Alienware llama-server (default)
+    "monolith": "http://192.168.53.51:8080",  # Monolith llama-qwen4 container
+}
+LLM_LABELS = {"local": "Local (Alienware)", "monolith": "Monolith (Remote)"}
+DEFAULT_LLM_TARGET = "local"
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
 
 IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
@@ -107,6 +117,146 @@ def wait_llama_health(timeout: float = 600.0) -> bool:
     return False
 
 
+# ---------------------------------------------------------------- LLM target selection
+def normalize_llm_url(url) -> str:
+    """Validate a user-supplied llama-server base URL (http/https only)."""
+    s = str(url or "").strip().rstrip("/")
+    if not s or any(ch.isspace() for ch in s):
+        raise ValueError("llm url is empty or contains whitespace")
+    p = urlparse(s)
+    if p.scheme not in ("http", "https"):
+        raise ValueError("llm url must start with http:// or https://")
+    if not p.hostname:
+        raise ValueError("llm url is missing a host")
+    if p.username or p.password:
+        raise ValueError("llm url must not contain credentials")
+    return s
+
+
+def resolve_llm(llm_target=None, llm_url=None) -> tuple:
+    """Resolve (llm_target, llm_url). Defaults to local Alienware.
+
+    llm_target: "local" | "monolith" (case-insensitive; None -> "local").
+    llm_url: optional explicit http(s) base URL; when it matches a preset the
+    preset name is used, otherwise the target becomes "custom".
+    Raises ValueError on an unknown target or invalid URL.
+    """
+    target = str(llm_target).strip().lower() if llm_target not in (None, "") else ""
+    if llm_url not in (None, ""):
+        url = normalize_llm_url(llm_url)
+        for name, preset in LLM_TARGETS.items():
+            if url.lower() == preset.lower():
+                return name, preset
+        if target and target not in LLM_TARGETS and target != "custom":
+            raise ValueError(f"unknown llm target '{target}'")
+        return "custom", url
+    if not target:
+        target = DEFAULT_LLM_TARGET
+    if target not in LLM_TARGETS:
+        raise ValueError(f"unknown llm target '{target}' (use local or monolith)")
+    return target, LLM_TARGETS[target]
+
+
+def is_remote_llm(llm_target, llm_url) -> bool:
+    """True when QA/prompt LLM lives off this machine (e.g. Monolith), so
+    Alienware's llama-server must NOT be (re)started by the harness."""
+    if llm_target == "monolith":
+        return True
+    try:
+        host = (urlparse(str(llm_url or "")).hostname or "").lower()
+    except ValueError:
+        return False
+    if not host:
+        return False
+    return host not in _LOCAL_HOSTS
+
+
+def _fetch_json_status(url: str, timeout: float = 3.0):
+    """GET url; returns (http_code, parsed_json_or_None). Raises on
+    connection failure. HTTP error codes (e.g. 503 while loading) are
+    returned rather than raised."""
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            code = getattr(r, "status", 200)
+            raw = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        code = exc.code
+        try:
+            raw = exc.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            raw = ""
+    data = None
+    if raw.strip():
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            data = None
+    return code, data
+
+
+def check_llm_health(llm_target=None, llm_url=None, timeout: float = 3.0) -> dict:
+    """Quick health probe of a llama-server endpoint.
+
+    Returns {ok, target, url, status: ok|loading|offline, vision,
+    model_alias, message}. Raises ValueError for a bad target/url.
+    """
+    target, url = resolve_llm(llm_target, llm_url)
+    label = LLM_LABELS.get(target, url)
+    if target == "local":
+        offline_msg = "Offline - start llama-server on Alienware"
+    elif target == "monolith":
+        offline_msg = "Offline - start llama-qwen4 on Monolith"
+    else:
+        offline_msg = "Offline - needs to be started"
+    offline_msg = offline_msg.replace(" - ", " \u2014 ")
+    result = {"ok": False, "target": target, "url": url, "status": "offline",
+              "vision": None, "model_alias": None, "message": offline_msg}
+    try:
+        code, health = _fetch_json_status(url + "/health", timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - refused / timeout / DNS
+        result["message"] = f"{offline_msg} ({type(exc).__name__})"
+        return result
+    hstatus = ""
+    if isinstance(health, dict):
+        hstatus = str(health.get("status") or "").lower()
+        err = health.get("error")
+        if isinstance(err, dict):
+            hstatus += " " + str(err.get("message") or "").lower()
+    if code == 200 and (hstatus == "ok" or not hstatus):
+        result.update(ok=True, status="ok")
+    elif code == 503 or "load" in hstatus:
+        result.update(status="loading",
+                      message=f"Loading - {label} is starting up")
+        result["message"] = result["message"].replace(" - ", " \u2014 ")
+        return result
+    else:
+        result["message"] = f"{offline_msg} (HTTP {code})"
+        return result
+
+    try:
+        pcode, props = _fetch_json_status(url + "/props", timeout=timeout)
+        if pcode == 200 and isinstance(props, dict):
+            alias = props.get("model_alias")
+            result["model_alias"] = str(alias) if alias else None
+            mods = props.get("modalities")
+            if isinstance(mods, dict) and "vision" in mods:
+                result["vision"] = bool(mods.get("vision"))
+    except Exception:  # noqa: BLE001 - props is informational only
+        pass
+    bits = []
+    if result["model_alias"]:
+        bits.append(result["model_alias"])
+    if result["vision"] is True:
+        bits.append("vision")
+    elif result["vision"] is False:
+        bits.append("no vision")
+    result["message"] = "Up" + (" \u00b7 " + " \u00b7 ".join(bits) if bits else "")
+    return result
+
+
 def write_json_atomic(path: Path, obj) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -175,7 +325,9 @@ class RunManager:
 
     # -- public API ----------------------------------------------------------
     def start(self, source: str, variants: int = 2, size=(64, 64),
-              rewrite: bool = True) -> str:
+              rewrite: bool = True, llm_target: str = DEFAULT_LLM_TARGET,
+              llm_url: str | None = None) -> str:
+        llm_target, llm_url = resolve_llm(llm_target, llm_url)
         with self.lock:
             if self.thread and self.thread.is_alive():
                 raise RuntimeError("a run is already in progress")
@@ -193,12 +345,17 @@ class RunManager:
                 "variants": int(variants),
                 "size": [int(size[0]), int(size[1])],
                 "rewrite": bool(rewrite),
+                "llm_target": llm_target,
+                "llm_url": llm_url,
                 "created": datetime.now().isoformat(timespec="seconds"),
                 "render_done": 0, "render_total": 0,
                 "qa_done": 0, "qa_total": 0,
                 "error": None,
             }
             self.log(f"run {rid} started from {source}")
+            self.log(f"LLM: {LLM_LABELS.get(llm_target, llm_target)} at {llm_url}"
+                     + (" (Alienware llama-server will not be restarted)"
+                        if is_remote_llm(llm_target, llm_url) else ""))
             self._persist_state()
             self.thread = threading.Thread(target=self._pipeline,
                                            args=(str(source), run_dir), daemon=True)
@@ -233,10 +390,16 @@ class RunManager:
                 self._stop_llama_stage()
                 bake_ok = self._render_stage(run_dir, entries)
             finally:
-                # ALWAYS restart llama-server, even on failure/cancel, and
-                # wait for /health before QA. If it was not running before,
-                # still start it.
-                self._restart_llama_stage()
+                if self._remote_llm():
+                    # Remote LLM (Monolith): QA runs there, so never start
+                    # Alienware's llama-server. Local one was stopped above
+                    # (if it was running) so SDXL gets the full 12 GB VRAM.
+                    self._remote_llm_ready_stage()
+                else:
+                    # ALWAYS restart llama-server, even on failure/cancel, and
+                    # wait for /health before QA. If it was not running before,
+                    # still start it.
+                    self._restart_llama_stage()
             if self.cancel_requested:
                 self._finish_cancelled()
                 return
@@ -259,7 +422,8 @@ class RunManager:
             self.log(f"run FAILED: {exc}")
             self.log(traceback.format_exc(limit=4))
             try:
-                if self.stopped_llama and not llama_pids():
+                if (self.stopped_llama and not llama_pids()
+                        and not self._remote_llm()):
                     start_llama()
             except Exception:  # noqa: BLE001
                 pass
@@ -270,6 +434,13 @@ class RunManager:
         self.log("run cancelled (llama-server restored)" if not llama_pids()
                  else "run cancelled")
         self._persist_state()
+    def _remote_llm(self) -> bool:
+        return is_remote_llm(self.state.get("llm_target", DEFAULT_LLM_TARGET),
+                             self.state.get("llm_url"))
+
+    def _llm_url(self) -> str:
+        return self.state.get("llm_url") or LLM_TARGETS[DEFAULT_LLM_TARGET]
+
     def _prepare(self, source: str, run_dir: Path) -> list:
         self.set_stage("preparing_prompts")
         raw = desc_parser.parse_file(source)
@@ -278,12 +449,14 @@ class RunManager:
         entries = desc_parser.normalize_all(raw)
         self.log(f"parsed {len(entries)} descriptions from {source}")
 
-        if self.state.get("rewrite") and prompts.llama_is_up():
-            self.log("rewriting prompts with local Qwen (llama-server up)")
+        llm_url = self._llm_url()
+        llm_name = LLM_LABELS.get(self.state.get("llm_target"), llm_url)
+        if self.state.get("rewrite") and prompts.llama_is_up(base_url=llm_url):
+            self.log(f"rewriting prompts with Qwen on {llm_name} ({llm_url})")
             for e in entries:
                 if self.cancel_requested:
                     break
-                rewritten = prompts.rewrite_prompt(e["sdxl_prompt"])
+                rewritten = prompts.rewrite_prompt(e["sdxl_prompt"], base_url=llm_url)
                 if rewritten:
                     rewritten = clip_trim.strip_style_boilerplate(rewritten)
                 if rewritten:
@@ -292,7 +465,7 @@ class RunManager:
                 else:
                     self.log(f"  {e['id']}: rewrite failed, keeping source text")
         elif self.state.get("rewrite"):
-            self.log("llama-server not up; skipping Qwen rewrite")
+            self.log(f"Qwen on {llm_name} ({llm_url}) not up; skipping Qwen rewrite")
 
         for e in entries:
             e["sdxl_prompt"] = clip_trim.trim_prompt(e["sdxl_prompt"])
@@ -374,6 +547,20 @@ class RunManager:
             self.log("WARNING: llama-server did not become healthy in time")
         self._persist_state()
 
+    def _remote_llm_ready_stage(self) -> None:
+        """Monolith path: do not touch Alienware llama-server; just note
+        whether the remote LLM answers /health before QA."""
+        llm_url = self._llm_url()
+        self.set_stage("starting_qwen")
+        info = check_llm_health(self.state.get("llm_target"), llm_url, timeout=3.0)
+        self.log("remote LLM: not restarting Alienware llama-server "
+                 "(QA runs on " + llm_url + ")")
+        if info.get("ok"):
+            self.log(f"remote LLM healthy: {info.get('message')}")
+        else:
+            self.log(f"WARNING: remote LLM {llm_url}: {info.get('message')}")
+        self._persist_state()
+
     def _qa_stage(self, run_dir: Path, entries: list) -> None:
         self.set_stage("visual_qa")
         out_dir = run_dir / "output"
@@ -384,7 +571,7 @@ class RunManager:
             for k in range(self.state["variants"]):
                 jobs.append((e, k))
         self.state["qa_total"] = len(jobs)
-        self.log(f"QA: {len(jobs)} sprites")
+        self.log(f"QA: {len(jobs)} sprites via {self._llm_url()}")
         for n, (e, k) in enumerate(jobs, 1):
             if self.cancel_requested:
                 return
@@ -409,7 +596,8 @@ class RunManager:
                 try:
                     img = qa.prepare_qa_image(snapped)
                     uri = qa.image_to_data_uri(img)
-                    text = qa.ask_qwen_score(rec["description"], uri)
+                    text = qa.ask_qwen_score(rec["description"], uri,
+                                             base_url=self._llm_url())
                     rec["scores"] = qa.parse_scores(text)
                     self.log(f"[{n}/{len(jobs)}] {cat}/{iid}_v{k} "
                              f"overall={rec['scores']['overall']} "
@@ -465,12 +653,13 @@ def list_runs(runs_dir=None) -> list:
 if __name__ == "__main__":
     import sys
     if len(sys.argv) < 2:
-        print("usage: python runner.py <source-file> [variants] [--no-rewrite]")
+        print("usage: python runner.py <source-file> [variants] [--no-rewrite] [--monolith]")
         sys.exit(1)
     src = sys.argv[1]
     var = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 2
     rw = "--no-rewrite" not in sys.argv
-    rid = MANAGER.start(src, variants=var, rewrite=rw)
+    lt = "monolith" if "--monolith" in sys.argv else DEFAULT_LLM_TARGET
+    rid = MANAGER.start(src, variants=var, rewrite=rw, llm_target=lt)
     print(f"started run {rid}")
     while MANAGER.busy():
         time.sleep(1.0)

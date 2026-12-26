@@ -28,6 +28,24 @@ with `"archetypes"`), JSONL, Markdown bullet/heading lists, plain text
 and `tiers_test.json` in the repo root. Variants: 1-4 (default 2).
 Size: default 64x64.
 
+## LLM selection (Local vs Monolith)
+
+The intake panel has an **LLM for prompt prep & visual QA** selector:
+
+- **Local (Alienware · 127.0.0.1:8080)** - default; behaviour is unchanged:
+  local llama-server is stopped before SDXL and restarted via
+  `D:\LLM\start-qwen4.ps1` before visual QA.
+- **Monolith (Remote · 192.168.53.51:8080)** - prompt rewriting and visual
+  QA call the Monolith `llama-qwen4` container. A local `llama-server.exe`
+  is still stopped before SDXL so the bake gets the full 12 GB VRAM, but
+  Alienware's llama-server is **never** started/restarted afterwards.
+
+A live health badge next to the selector shows **Up** (+ model alias /
+vision), **Loading**, or **Offline — needs to be started**. It is checked
+on page load, whenever the selection changes, every 20 s, and via the
+**Check** button. The chosen `llm_target` / `llm_url` are recorded in each
+run's `state.json`. CLI: `python runner.py <source> [variants] --monolith`.
+
 ## Pipeline stages
 
 1. **Preparing Prompts** - parse + normalize entries (stable snake_case ids,
@@ -66,9 +84,14 @@ without aborting the run.
 ## API
 
 - `GET /api/health` - liveness + active-run flag
+- `GET /api/llm-health` - `?target=local|monolith` (default `local`) or
+  `?url=http(s)://...`; returns `{ok, target, url, status, vision,
+  model_alias, message}` where `status` is `ok`, `loading` or `offline`
 - `GET /api/runs` - past + current runs, newest first
 - `GET /api/runs/<id>` - state, log tail, ranked results (404 unknown)
-- `POST /api/start` - `{source, variants, size, rewrite?}`; 409 if busy
+- `POST /api/start` - `{source, variants, size, rewrite?, llm_target?,
+  llm_url?}`; `llm_target` defaults to `local`; 409 if busy, 400 if the
+  target/url is invalid
 - `POST /api/cancel` - cancel the active run
 - `POST /api/upload` - multipart or raw body with `X-Filename`
 - `GET /api/sources` - quick-picks, repo files, uploads
