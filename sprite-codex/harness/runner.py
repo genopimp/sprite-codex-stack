@@ -30,6 +30,7 @@ import parser as desc_parser
 import prompts
 import qa
 import lineage
+import comfy_backend
 
 HARNESS_DIR = Path(__file__).resolve().parent
 RUNS_DIR = HARNESS_DIR / "runs"
@@ -506,8 +507,9 @@ class RunManager:
     # -- public API ----------------------------------------------------------
     def start(self, source: str, variants: int = 2, size=(64, 64),
               rewrite: bool = True, llm_target: str = DEFAULT_LLM_TARGET,
-              llm_url: str | None = None) -> str:
+              llm_url: str | None = None, generator: str | None = None) -> str:
         llm_target, llm_url = resolve_llm(llm_target, llm_url)
+        generator = comfy_backend.normalize_generator(generator)
         with self.lock:
             if self.thread and self.thread.is_alive():
                 raise RuntimeError("a run is already in progress")
@@ -528,6 +530,7 @@ class RunManager:
                 "rewrite": bool(rewrite),
                 "llm_target": llm_target,
                 "llm_url": llm_url,
+                "generator": generator,
                 "created": datetime.now().isoformat(timespec="seconds"),
                 "render_done": 0, "render_total": 0,
                 "qa_done": 0, "qa_total": 0,
@@ -550,6 +553,7 @@ class RunManager:
             self._scores = []
             self._refine_entries = None
             self.log(f"run {rid} started from {source}")
+            self.log(f"Generator: {comfy_backend.GENERATOR_LABELS.get(generator, generator)}")
             self.log(f"LLM: {LLM_LABELS.get(llm_target, llm_target)} at {llm_url}"
                      + (" (Alienware llama-server will not be restarted)"
                         if is_remote_llm(llm_target, llm_url) else ""))
@@ -581,12 +585,13 @@ class RunManager:
 
     def start_refinement(self, sprite_ids=None, variants: int = 2, size=(64, 64),
                          llm_target: str = DEFAULT_LLM_TARGET,
-                         llm_url: str | None = None) -> str:
+                         llm_url: str | None = None, generator: str | None = None) -> str:
         """Start a refinement loop over sprites marked 'loop' in pool.json
         (or the explicit sprite_ids, minus final/dropped ones).
 
         Raises ValueError when nothing is selected, RuntimeError when busy."""
         llm_target, llm_url = resolve_llm(llm_target, llm_url)
+        generator = comfy_backend.normalize_generator(generator)
         if sprite_ids is not None:
             if isinstance(sprite_ids, str):
                 sprite_ids = [sprite_ids]
@@ -619,6 +624,7 @@ class RunManager:
                 "rewrite": True,
                 "llm_target": llm_target,
                 "llm_url": llm_url,
+                "generator": generator,
                 "created": datetime.now().isoformat(timespec="seconds"),
                 "render_done": 0, "render_total": 0,
                 "qa_done": 0, "qa_total": 0,
@@ -639,6 +645,7 @@ class RunManager:
             self._scores = []
             self.log(f"refinement loop {rid} started for {len(entries)} sprite(s): "
                      + ", ".join(f"{e['id']} (Gen {e['generation']})" for e in entries))
+            self.log(f"Generator: {comfy_backend.GENERATOR_LABELS.get(generator, generator)}")
             self.log(f"LLM: {LLM_LABELS.get(llm_target, llm_target)} at {llm_url}"
                      + (" (Alienware llama-server will not be restarted)"
                         if is_remote_llm(llm_target, llm_url) else ""))
@@ -673,13 +680,21 @@ class RunManager:
                 return
             bake_ok = False
             par = None
+            comfy = self._generator() == comfy_backend.GENERATOR_COMFY
             try:
                 self._stop_llama_stage()
                 par = self._maybe_start_parallel_qa(run_dir, entries)
-                bake_ok = self._render_stage(run_dir, entries)
+                if comfy:
+                    bake_ok = self._render_comfy_stage(run_dir, entries)
+                else:
+                    bake_ok = self._render_stage(run_dir, entries)
             finally:
                 if par is not None:
                     self._finish_parallel_qa(par, bake_ok)
+                if comfy and not self._remote_llm():
+                    # Local LLM mode: release ComfyUI's VRAM before the local
+                    # llama-server (Qwen4 QA) starts, so they never contend.
+                    self._free_comfy_stage()
                 if self._remote_llm():
                     # Remote LLM (Monolith): QA runs there, so never start
                     # Alienware's llama-server. Local one was stopped above
@@ -696,7 +711,7 @@ class RunManager:
             if not bake_ok:
                 self.state["stage"] = "failed"
                 self._mark_terminal()
-                self.state["error"] = "baker failed; see log"
+                self.state["error"] = self.state.get("render_error") or "baker failed; see log"
                 self.log("run FAILED during rendering")
                 self._persist_state()
                 return
@@ -764,6 +779,21 @@ class RunManager:
 
     def _llm_url(self) -> str:
         return self.state.get("llm_url") or LLM_TARGETS[DEFAULT_LLM_TARGET]
+
+    def _generator(self) -> str:
+        try:
+            return comfy_backend.normalize_generator(self.state.get("generator"))
+        except ValueError:
+            return comfy_backend.DEFAULT_GENERATOR
+
+    def _free_comfy_stage(self) -> None:
+        try:
+            if comfy_backend.check_comfy_health(timeout=1.5).get("ok"):
+                ok = comfy_backend.free_comfy_vram()
+                self.log("ComfyUI VRAM released before local Qwen QA" if ok
+                         else "WARNING: ComfyUI /free did not succeed")
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"WARNING: could not free ComfyUI VRAM: {exc}")
 
     def _prepare(self, source: str, run_dir: Path) -> list:
         if self.state.get("mode") == "refine":
@@ -992,6 +1022,118 @@ class RunManager:
             self.state["current_item"] = None
         self._update_rate(self.state["render_done"], self.state.get("render_total") or 0)
 
+    def _render_comfy_stage(self, run_dir: Path, entries: list) -> bool:
+        """Render every planned sprite/variant with ComfyUI FLUX.2 klein 4B.
+
+        Writes the same output layout as bake_art.py (raw/cutout/snapped/
+        banded) and, in remote (Monolith) LLM mode, pushes each finished
+        sprite into the parallel QA queue as soon as it is written."""
+        self.state.pop("render_error", None)
+        info = comfy_backend.ensure_comfy_running(log=self.log)
+        if not info.get("ok"):
+            self.state["render_error"] = "ComfyUI unavailable: " + str(info.get("message"))
+            self.log(self.state["render_error"])
+            return False
+        self.log("ComfyUI ready: " + str(info.get("message"))
+                 + (" (auto-started)" if info.get("started") else ""))
+        self.set_stage("rendering")
+        order = [p["id"] for p in self._pips()]
+        nxt = next((p for p in self._pips() if p.get("status") == "queued"), None)
+        if nxt is not None:
+            nxt["status"] = "active"
+            self.state["current_item"] = nxt["id"]
+        out_dir = run_dir / "output"
+        try:
+            manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            self.state["render_error"] = f"manifest unreadable: {exc}"
+            self.log(self.state["render_error"])
+            return False
+        variants = int(self.state["variants"])
+        by_id = {e["id"]: e for e in entries}
+        jobs = []
+        base_seed = int(manifest.get("base_seed", manifest_builder.DEFAULT_BASE_SEED))
+        for idx, it in enumerate(manifest.get("items") or []):
+            e = by_id.get(it.get("id"))
+            if e is None:
+                continue
+            for k in range(variants):
+                jobs.append((e, it, k, base_seed + idx * 100 + k))
+        total = len(jobs)
+        self.state["render_total"] = total
+        self.state["render_done"] = 0
+        self._persist_state()
+        workflow = comfy_backend.load_workflow()
+        index_path = out_dir / "index.json"
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
+        except (OSError, json.JSONDecodeError):
+            index = {}
+        failures = 0
+        done = 0
+        for e, it, k, seed in jobs:
+            if self.cancel_requested:
+                break
+            cat, iid = e["category"], e["id"]
+            snapped = out_dir / "snapped" / cat / f"{iid}_v{k}.png"
+            raw = out_dir / "raw" / cat / f"{iid}_v{k}.png"
+            size = tuple(it.get("size") or self.state.get("size") or (64, 64))
+            prompt = it.get("desc") or e.get("sdxl_prompt") or ""
+            self.state["current_item"] = self._pip_id(iid, k)
+            self._persist_state()
+            try:
+                meta = comfy_backend.render_sprite_comfy(
+                    prompt, seed, snapped, raw_path=raw, size=size,
+                    workflow=workflow,
+                    cancel_check=lambda: self.cancel_requested)
+            except Exception as exc:  # noqa: BLE001 - per-sprite isolation
+                if self.cancel_requested:
+                    break
+                failures += 1
+                self.log(f"FLUX.2 render failed for {cat}/{iid}_v{k}: {exc}")
+                done += 1
+                self.state["render_done"] = done
+                self._persist_state()
+                continue
+            done += 1
+            self.state["render_done"] = done
+            try:
+                self._on_rendered(iid, k, order)
+            except Exception:  # noqa: BLE001
+                pass
+            if self._parallel is not None:
+                try:
+                    self._parallel_on_rendered(self._parallel, cat, iid, k)
+                except Exception as exc:  # noqa: BLE001
+                    self.log(f"parallel QA enqueue skipped: {exc}")
+            index[f"{cat}/{iid}_v{k}"] = {
+                "id": iid, "category": cat, "slot": it.get("slot") or cat,
+                "size": [int(size[0]), int(size[1])], "variant": k, "seed": seed,
+                "prompt": meta.get("prompt"), "generator": comfy_backend.GENERATOR_COMFY,
+                "opaque_pixels": meta.get("opaque_pixels"),
+            }
+            try:
+                out_dir.mkdir(parents=True, exist_ok=True)
+                write_json_atomic(index_path, index)
+            except OSError:
+                pass
+            warn = "  WARNING: empty after background removal" if not meta.get("opaque_pixels") else ""
+            self.log(f"[{done}/{total}] {cat}/{iid}_v{k} seed={seed} "
+                     f"{meta.get('seconds')}s (FLUX.2){warn}")
+            self._persist_state()
+        self._clear_active_pips("queued")
+        self.state["current_item"] = None
+        if self.cancel_requested:
+            self.log("FLUX.2 rendering cancelled")
+            return True
+        if failures and failures == total:
+            self.state["render_error"] = "all FLUX.2 renders failed; see log"
+            self.log(self.state["render_error"])
+            return False
+        self.log(f"FLUX.2 rendering finished ({done - failures}/{total} sprites)"
+                 + (f", {failures} failed" if failures else ""))
+        return True
+
     def _restart_llama_stage(self) -> None:
         self.set_stage("starting_qwen")
         if not llama_pids():
@@ -1081,6 +1223,7 @@ class RunManager:
             "banded_image": (f"media/{self.state['run_id']}/banded/{cat}/{iid}_v{k}.png"
                              if banded.exists() else None),
             "scores": None, "error": None,
+            "generator": self._generator(),
         }
         if e.get("generation") is not None:
             rec["generation"] = e.get("generation")

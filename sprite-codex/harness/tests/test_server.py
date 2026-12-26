@@ -44,7 +44,7 @@ class FakeManager:
         return self._busy
 
     def start(self, source, variants=2, size=(64, 64), rewrite=True,
-              llm_target="local", llm_url=None):
+              llm_target="local", llm_url=None, generator=None):
         if self._busy:
             raise RuntimeError("a run is already in progress")
         self._n += 1
@@ -291,4 +291,4 @@ class TestStaticAndMedia(ServerTestBase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main()

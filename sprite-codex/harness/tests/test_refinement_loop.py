@@ -542,7 +542,7 @@ class TestRefinementApi(TmpBase):
         self.req("POST", "/api/curation", {"id": "reliquary_ooze", "status": "loop"})
         started = {}
 
-        def fake_start(sprite_ids=None, variants=2, size=(64, 64), llm_target="local", llm_url=None):
+        def fake_start(sprite_ids=None, variants=2, size=(64, 64), llm_target="local", llm_url=None, generator=None):
             started.update(sprite_ids=sprite_ids, variants=variants, size=size,
                            llm_target=llm_target)
             self.manager.state = {"loop_count": 1}

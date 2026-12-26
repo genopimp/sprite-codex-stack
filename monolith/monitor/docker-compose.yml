@@ -4,6 +4,8 @@ services:
     container_name: llama-qwen4
     restart: unless-stopped
     shm_size: "1g"
+    mem_limit: "38g"
+    oom_score_adj: 500
     labels:
       net.unraid.docker.icon: "https://raw.githubusercontent.com/genopimp/sprite-codex-stack/main/assets/llama-qwen4-docker.png"
       net.unraid.docker.webui: "http://192.168.53.51:8090/"
@@ -64,10 +66,6 @@ services:
       - -tb
       - "12"
       - --jinja
-      - --spec-type
-      - draft-mtp
-      - --spec-draft-n-max
-      - "4"
       - --temp
       - "1.0"
       - --top-p
@@ -87,6 +85,8 @@ services:
     image: python:3.12-slim
     container_name: llama-qwen4-monitor
     restart: unless-stopped
+    mem_limit: "256m"
+    oom_score_adj: 600
     network_mode: "service:llama-qwen4"
     pid: "service:llama-qwen4"
     depends_on:

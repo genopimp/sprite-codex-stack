@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sprite-Codex Harness</title>
 <style>
@@ -209,6 +210,8 @@
   .badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
   .badge { font-size: 10px; letter-spacing: .6px; font-weight: 700; padding: 1px 7px; border-radius: 20px; border: 1px solid var(--line); color: var(--dim); background: #14141c; }
   .badge.gen { color: #c4b5fd; border-color: #6d5bd0; }
+  .badge.generator { color: #fdba74; border-color: #9a5b2a; opacity: .9; }
+  .badge.generator.sdxl { color: #9fb3c8; border-color: #3b4a5c; }
   .badge.delta.up { color: var(--ok); border-color: #2c5539; }
   .badge.delta.down { color: var(--bad); border-color: #6b2f38; }
   .badge.delta.flat { color: var(--dim); }
@@ -282,6 +285,17 @@
       <div class="llmhealth">
         <span class="healthbadge" id="llmhealth" title=""><span class="dot"></span><span id="llmhealthtext">Checking&hellip;</span></span>
         <button class="small" id="btnllmcheck" type="button" title="Re-check the selected LLM">Check</button>
+      </div>
+      <label style="margin-top:10px">Generator</label>
+      <div class="llmopts" id="genopts">
+        <label class="pill"><input type="radio" name="generator" value="sdxl" checked>
+          SDXL (diffusers)<span class="tag">default</span></label>
+        <label class="pill"><input type="radio" name="generator" value="comfyui_flux2_klein">
+          ComfyUI &middot; FLUX.2 klein 4B</label>
+      </div>
+      <div class="llmhealth" id="comfyhealthrow" hidden>
+        <span class="healthbadge" id="comfyhealth" title=""><span class="dot"></span><span id="comfyhealthtext">Checking&hellip;</span></span>
+        <button class="small" id="btncomfycheck" type="button" title="Re-check ComfyUI">Check</button>
       </div>
       <div class="btnrow">
         <button class="primary" id="btnstart">Start Run</button>
@@ -402,6 +416,7 @@ const state = {
   search: "", minScore: 0, banded: false,
   poll: null, pipeStage: "idle", pipeState: {},
   llmTarget: "local", llmHealthSeq: 0, llmHealthTimer: null,
+  generator: "sdxl", comfyHealthSeq: 0,
   pool: {}, poolCounts: { active: 0, loop: 0, final: 0, dropped: 0, total: 0 },
   poolFilter: "active", view: "run", openLineage: {}, cardsSig: "",
   runActive: false, poolTimer: null,
@@ -490,6 +505,9 @@ function fmtEta(sec) {
   if (m) return m + "m " + s + "s";
   return s + "s";
 }
+function renderLabelFor(st) {
+  return st && st.generator === "comfyui_flux2_klein" ? "FLUX.2 Render" : "SDXL Render";
+}
 function renderStepper(stage, st) {
   const wrap = $("pipeline");
   wrap.innerHTML = "";
@@ -520,7 +538,7 @@ function renderStepper(stage, st) {
     else if (i === active) { el.className += " active"; num.textContent = String(i + 1); }
     else num.textContent = String(i + 1);
     el.appendChild(num);
-    el.appendChild(document.createTextNode(s.label));
+    el.appendChild(document.createTextNode(s.key === "render" ? renderLabelFor(st) : s.label));
     wrap.appendChild(el);
   });
   if (parallelActive(stage, st)) {
@@ -865,6 +883,9 @@ function badgesHtml(sp, g, rec) {
   else if (st === "final") bits.push('<span class="badge final">FINAL</span>');
   else if (st === "dropped") bits.push('<span class="badge dropped">DROPPED</span>');
   if (sp && sp.ready_to_review) bits.push('<span class="badge review">Gen ' + (sp.latest_gen || gen || "") + " &middot; Ready to review</span>");
+  const generator = (g && g.generator) || (rec && rec.generator) || null;
+  if (generator) bits.push('<span class="badge generator' + (generator === "sdxl" ? " sdxl" : "") + '" title="Art generator">' +
+    (generator === "comfyui_flux2_klein" ? "FLUX.2" : (generator === "sdxl" ? "SDXL" : esc(generator))) + "</span>");
   const sel = sp && sp.selected_variant;
   if (sel && rec && String(sel.run_id) === String(rec.run_id) && Number(sel.variant) === Number(rec.variant) && (st === "loop" || st === "final"))
     bits.push('<span class="badge" title="This variant was picked">picked</span>');
@@ -903,6 +924,7 @@ function lineageHtml(id, currentRun, currentVariant) {
     const notes = g.scores && g.scores.notes ? g.scores.notes : (g.error || "");
     return '<div class="gencard' + (isSel || isCur ? " sel" : "") + '" title="' + esc(g.run_id + " v" + g.variant) + '">' +
       '<div class="gh"><span>Gen ' + g.gen + ' <span class="gv">v' + g.variant + '</span></span><span class="gs">' + sc + "</span></div>" +
+      (g.generator ? '<div><span class="badge generator' + (g.generator === "sdxl" ? " sdxl" : "") + '">' + (g.generator === "comfyui_flux2_klein" ? "FLUX.2" : (g.generator === "sdxl" ? "SDXL" : esc(g.generator))) + "</span></div>" : "") +
       (typeof g.score_delta === "number" ? '<div><span class="badge delta ' + deltaClass(g.score_delta) + '">' + fmtDelta(g.score_delta) + "</span></div>" : "") +
       (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(id) + " gen " + g.gen + '">' : "") +
       '<div class="gp" title="' + esc(g.sdxl_prompt || "") + '">' + esc(g.sdxl_prompt || "") + "</div>" +
@@ -1126,6 +1148,7 @@ $("btnstart").addEventListener("click", async () => {
       variants: parseInt($("variants").value, 10) || 2,
       size: $("size").value.trim() || "64x64",
       llm_target: selectedLlmTarget(),
+      generator: selectedGenerator(),
     };
     const data = await api("/api/start", {
       method: "POST",
@@ -1221,6 +1244,7 @@ $("btnrefine").addEventListener("click", async () => {
       variants: parseInt($("variants").value, 10) || 2,
       size: $("size").value.trim() || "64x64",
       llm_target: selectedLlmTarget(),
+      generator: selectedGenerator(),
     };
     const data = await api("/api/refine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     toast("Refinement loop " + data.run_id + " started for " + (data.count == null ? "?" : data.count) + " sprite(s).");
@@ -1231,6 +1255,42 @@ $("btnrefine").addEventListener("click", async () => {
     startPolling(data.run_id);
   } catch (e) { toast("Refinement failed: " + e.message, 6000); }
 });
+
+// ---------------------------------------------------------------- Generator selector + ComfyUI health
+function selectedGenerator() {
+  const el = document.querySelector('input[name="generator"]:checked');
+  return el ? el.value : "sdxl";
+}
+function setComfyHealth(cls, text) {
+  const b = $("comfyhealth");
+  b.className = "healthbadge" + (cls ? " " + cls : "");
+  $("comfyhealthtext").textContent = text;
+}
+async function checkComfyHealth() {
+  const seq = ++state.comfyHealthSeq;
+  setComfyHealth("", "Checking…");
+  try {
+    const data = await api("/api/comfy-health");
+    if (seq !== state.comfyHealthSeq) return;
+    if (data.ok) setComfyHealth("ok", data.message || "Up");
+    else setComfyHealth("offline", "Offline — auto-starts on run");
+    $("comfyhealth").title = (data.url || "") + (data.gpu ? " · " + data.gpu : "");
+  } catch (e) {
+    if (seq !== state.comfyHealthSeq) return;
+    setComfyHealth("offline", "Offline — auto-starts on run");
+  }
+}
+function onGeneratorChange() {
+  state.generator = selectedGenerator();
+  const row = $("comfyhealthrow");
+  const comfy = state.generator === "comfyui_flux2_klein";
+  row.hidden = !comfy;
+  if (comfy) checkComfyHealth();
+  if (!state.runActive) renderPipeline(state.pipeStage === "idle" ? "idle" : state.pipeStage,
+    Object.assign({}, state.pipeState, state.pipeStage === "idle" ? { generator: state.generator } : {}));
+}
+document.querySelectorAll('input[name="generator"]').forEach(r => r.addEventListener("change", onGeneratorChange));
+$("btncomfycheck").addEventListener("click", () => checkComfyHealth());
 
 // ---------------------------------------------------------------- boot
 (async function boot() {

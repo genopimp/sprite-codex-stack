@@ -42,6 +42,7 @@ if str(HARNESS_DIR) not in sys.path:
 
 import runner  # noqa: E402
 import lineage  # noqa: E402
+import comfy_backend  # noqa: E402
 
 HOST = os.environ.get("HARNESS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("HARNESS_PORT", "8095"))
@@ -198,6 +199,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._send_file(index, "text/html; charset=utf-8")
                 if path == "/api/health":
                     return self._api_health()
+                if path == "/api/comfy-health":
+                    return self._api_comfy_health(parse_qs(parsed.query))
                 if path == "/api/llm-health":
                     return self._api_llm_health(parse_qs(parsed.query))
                 if path == "/api/runs":
@@ -231,6 +234,16 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 "run_active": bool(getattr(manager, "busy", lambda: False)()),
                 "runs_dir": str(runs_dir),
             })
+
+        def _api_comfy_health(self, query: dict):
+            url = (query.get("url") or [None])[0] or comfy_backend.DEFAULT_COMFY_URL
+            try:
+                info = comfy_backend.check_comfy_health(url)
+            except Exception as exc:  # noqa: BLE001
+                info = {"ok": False, "status": "offline", "version": None,
+                        "gpu": None, "url": url, "message": f"health check failed: {exc}"}
+            info["generator"] = comfy_backend.GENERATOR_COMFY
+            self._send_json(info)
 
         def _api_llm_health(self, query: dict):
             target = (query.get("target") or [None])[0]
@@ -340,12 +353,17 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     body.get("llm_target", runner.DEFAULT_LLM_TARGET), body.get("llm_url"))
             except ValueError as exc:
                 return self._send_error_json(400, str(exc))
+            try:
+                generator = comfy_backend.normalize_generator(body.get("generator"))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
             start_ref = getattr(manager, "start_refinement", None)
             if start_ref is None:
                 return self._send_error_json(501, "refinement not supported")
             try:
                 run_id = start_ref(sprite_ids=sprite_ids, variants=variants, size=size,
-                                   llm_target=llm_target, llm_url=llm_url)
+                                   llm_target=llm_target, llm_url=llm_url,
+                                   generator=generator)
             except RuntimeError as exc:
                 return self._send_error_json(409, str(exc))
             except ValueError as exc:
@@ -359,7 +377,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 pass
             self._send_json({"ok": True, "run_id": run_id, "count": count,
                              "variants": variants, "size": list(size),
-                             "llm_target": llm_target, "llm_url": llm_url})
+                             "llm_target": llm_target, "llm_url": llm_url,
+                             "generator": generator})
 
         def _api_sources(self):
             sources = []
@@ -409,7 +428,7 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             parsed = urlparse(self.path)
             path = parsed.path
             try:
-                if path == "/api/start":
+                if path in ("/api/start", "/api/runs"):
                     return self._api_start()
                 if path == "/api/cancel":
                     return self._api_cancel()
@@ -465,9 +484,14 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             except ValueError as exc:
                 return self._send_error_json(400, str(exc))
             try:
+                generator = comfy_backend.normalize_generator(body.get("generator"))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            try:
                 run_id = manager.start(str(source), variants=variants,
                                        size=size, rewrite=rewrite,
-                                       llm_target=llm_target, llm_url=llm_url)
+                                       llm_target=llm_target, llm_url=llm_url,
+                                       generator=generator)
             except RuntimeError as exc:
                 return self._send_error_json(409, str(exc))
             except Exception as exc:  # noqa: BLE001
@@ -475,7 +499,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             self._send_json({"ok": True, "run_id": run_id,
                              "source": str(source), "variants": variants,
                              "size": list(size), "rewrite": rewrite,
-                             "llm_target": llm_target, "llm_url": llm_url})
+                             "llm_target": llm_target, "llm_url": llm_url,
+                             "generator": generator})
 
         def _api_cancel(self):
             try:

@@ -150,9 +150,12 @@ class LineageStore:
         ts_default = None
         if isinstance(state, dict):
             ts_default = state.get("created")
+        run_gen = state.get("generator") if isinstance(state, dict) else None
         for rec in results:
             if not isinstance(rec, dict) or not rec.get("id"):
                 continue
+            if run_gen and not rec.get("generator"):
+                rec = dict(rec, generator=run_gen)
             meta = self._entry_meta(entries, str(rec["id"]))
             if self._upsert(data, run_id, rec, meta, ts_default):
                 n += 1
@@ -218,6 +221,11 @@ class LineageStore:
             "user_note": rec.get("user_note", meta.get("user_note")) or None,
             "timestamp": (existing or {}).get("timestamp") or ts_default or _now_iso(),
         }
+        generator = rec.get("generator") or meta.get("generator")
+        if generator:
+            new["generator"] = str(generator)
+        elif existing is not None and existing.get("generator"):
+            new["generator"] = existing.get("generator")
         if existing is None:
             sp["generations"].append(new)
             return True
