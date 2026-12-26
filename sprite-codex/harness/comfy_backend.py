@@ -31,6 +31,23 @@ DEFAULT_COMFY_URL = os.environ.get("SPRITE_CODEX_COMFY_URL", "http://127.0.0.1:8
 DEFAULT_COMFY_DIR = os.environ.get("SPRITE_CODEX_COMFY_DIR", r"D:\LLM\ComfyUI")
 WORKFLOW_NAME = "flux2_klein_pixel_art_api.json"
 
+# Keep the 7.5 GB Qwen3 text encoder on CPU so the 7.2 GB FLUX.2 klein
+# diffusion model stays resident in the 12 GB VRAM. Loading both on the GPU
+# forces a swap on every new prompt and, on Windows WDDM, spills into shared
+# system RAM around 11.3 GB and stalls CUDA (run 20261226_163844).
+TEXT_ENCODER_DEVICE = os.environ.get("SPRITE_CODEX_COMFY_CLIP_DEVICE", "cpu")
+# Extra VRAM (GB) reserved for the OS / other apps when the harness auto-starts ComfyUI.
+RESERVE_VRAM_GB = os.environ.get("SPRITE_CODEX_COMFY_RESERVE_VRAM", "1.5")
+
+
+def default_render_timeout() -> float:
+    """Per-sprite render timeout in seconds (SPRITE_CODEX_COMFY_TIMEOUT, default 120)."""
+    try:
+        v = float(os.environ.get("SPRITE_CODEX_COMFY_TIMEOUT", "120"))
+    except ValueError:
+        v = 120.0
+    return v if v > 0 else 120.0
+
 GENERATOR_SDXL = "sdxl"
 GENERATOR_COMFY = "comfyui_flux2_klein"
 GENERATORS = (GENERATOR_SDXL, GENERATOR_COMFY)
@@ -73,7 +90,7 @@ WORKFLOW_TEMPLATE = {
           "inputs": {"unet_name": "flux-2-klein-4b.safetensors", "weight_dtype": "default"},
           "_meta": {"title": "FLUX.2 klein 4B (distilled)"}},
     "2": {"class_type": "CLIPLoader",
-          "inputs": {"clip_name": "qwen_3_4b.safetensors", "type": "flux2", "device": "default"},
+          "inputs": {"clip_name": "qwen_3_4b.safetensors", "type": "flux2", "device": "cpu"},
           "_meta": {"title": "Qwen3 4B text encoder"}},
     "3": {"class_type": "VAELoader",
           "inputs": {"vae_name": "flux2-vae.safetensors"},
@@ -218,7 +235,10 @@ def ensure_comfy_running(comfy_url: str = DEFAULT_COMFY_URL,
     else:
         kwargs["start_new_session"] = True
     try:
-        subprocess.Popen([str(py), str(main), "--listen", host, "--port", port],
+        cmd = [str(py), str(main), "--listen", host, "--port", port]
+        if str(RESERVE_VRAM_GB).strip():
+            cmd += ["--reserve-vram", str(RESERVE_VRAM_GB).strip()]
+        subprocess.Popen(cmd,
                          cwd=str(root), stdout=logf, stderr=subprocess.STDOUT,
                          stdin=subprocess.DEVNULL, close_fds=True, **kwargs)
     except Exception as exc:  # noqa: BLE001
@@ -358,6 +378,9 @@ def build_workflow(prompt: str, seed: int, filename_prefix: str = "spritecodex_f
         if n.get("class_type") == "Flux2Scheduler":
             ins["width"] = int(width)
             ins["height"] = int(height)
+        # Pin the text encoder device even if an older on-disk workflow says "default".
+        if n.get("class_type") in ("CLIPLoader", "DualCLIPLoader", "TripleCLIPLoader", "QuadrupleCLIPLoader"):
+            ins["device"] = TEXT_ENCODER_DEVICE
     if not seeded:
         raise ComfyError("workflow has no seed input")
     return wf
@@ -375,14 +398,29 @@ def submit_workflow(wf: dict, comfy_url: str = DEFAULT_COMFY_URL, timeout: float
     return str(pid)
 
 
+def interrupt_comfy(comfy_url: str = DEFAULT_COMFY_URL, timeout: float = 10.0) -> bool:
+    """Ask ComfyUI to interrupt the currently executing prompt (POST /api/interrupt)."""
+    try:
+        code, _ = _post_api(_base(comfy_url), "interrupt", {}, timeout)
+        return 200 <= int(code) < 300
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def wait_for_images(prompt_id: str, comfy_url: str = DEFAULT_COMFY_URL,
-                    timeout: float = 300.0, poll_s: float = 0.4,
+                    timeout: float | None = None, poll_s: float = 0.4,
                     cancel_check=None) -> list:
-    """Poll /api/history/<id> until outputs appear. Returns image descriptors."""
+    """Poll /api/history/<id> until outputs appear. Returns image descriptors.
+
+    Gives up after `timeout` seconds (default 120, SPRITE_CODEX_COMFY_TIMEOUT),
+    interrupts the stalled prompt, and raises ComfyError instead of hanging."""
+    if timeout is None:
+        timeout = default_render_timeout()
     base = _base(comfy_url)
     deadline = time.time() + float(timeout)
     while time.time() < deadline:
         if cancel_check is not None and cancel_check():
+            interrupt_comfy(comfy_url)
             raise ComfyError("cancelled")
         try:
             code, hist = _get_json_api(base, "history/" + urllib.parse.quote(prompt_id), 10.0)
@@ -405,7 +443,10 @@ def wait_for_images(prompt_id: str, comfy_url: str = DEFAULT_COMFY_URL,
             if status.get("completed") and not images:
                 raise ComfyError("ComfyUI finished without an output image")
         time.sleep(poll_s)
-    raise ComfyError(f"ComfyUI render timed out after {int(timeout)}s")
+    interrupted = interrupt_comfy(comfy_url)
+    raise ComfyError(
+        f"ComfyUI sprite render stalled: no image after {int(timeout)}s for prompt {prompt_id}; "
+        + ("sent POST /interrupt to stop it" if interrupted else "POST /interrupt failed"))
 
 
 def download_image(desc: dict, comfy_url: str = DEFAULT_COMFY_URL, timeout: float = 60.0) -> bytes:
@@ -588,7 +629,7 @@ def _sibling(output_path: Path, kind: str) -> Path | None:
 
 def render_sprite_comfy(prompt, seed, output_path, raw_path=None,
                        comfy_url: str = DEFAULT_COMFY_URL, size=(64, 64),
-                       timeout: float = 300.0, comfy_dir: str = DEFAULT_COMFY_DIR,
+                       timeout: float | None = None, comfy_dir: str = DEFAULT_COMFY_DIR,
                        workflow: dict | None = None, cancel_check=None,
                        format_prompt: bool = True, tol: float = 42.0) -> dict:
     """Render one sprite with FLUX.2 klein 4B via ComfyUI and write the

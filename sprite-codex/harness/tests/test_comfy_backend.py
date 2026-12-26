@@ -53,6 +53,8 @@ class MockComfy:
     def __init__(self):
         self.prompts = []
         self.freed = []
+        self.interrupts = []
+        self.hang = False
         self.png = sample_png()
         outer = self
 
@@ -75,6 +77,8 @@ class MockComfy:
                     return self._json({"system": {"comfyui_version": "0.50.0"},
                                        "devices": [{"name": "cuda:0 NVIDIA GeForce RTX 4070 SUPER"}]})
                 if p.startswith("/history/"):
+                    if outer.hang:
+                        return self._json({})
                     pid = p.split("/", 2)[2]
                     if pid in outer.prompts_ids():
                         return self._json({pid: {"status": {"status_str": "success", "completed": True},
@@ -98,6 +102,12 @@ class MockComfy:
                     pid = f"pid{len(outer.prompts) + 1}"
                     outer.prompts.append(body["prompt"])
                     return self._json({"prompt_id": pid, "number": len(outer.prompts)})
+                if p == "/interrupt":
+                    outer.interrupts.append(body)
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if p == "/free":
                     outer.freed.append(body)
                     self.send_response(200)
@@ -525,3 +535,83 @@ class TestComfyApi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVramSpillFix(unittest.TestCase):
+    """Text encoder pinned to CPU, --reserve-vram on auto-start, per-sprite timeout."""
+
+    def setUp(self):
+        self.comfy = MockComfy()
+
+    def tearDown(self):
+        self.comfy.close()
+
+    def test_embedded_template_clip_on_cpu(self):
+        self.assertEqual(comfy_backend.WORKFLOW_TEMPLATE["2"]["inputs"]["device"], "cpu")
+
+    def test_build_workflow_forces_clip_cpu_even_for_old_disk_workflow(self):
+        old = json.loads(json.dumps(comfy_backend.WORKFLOW_TEMPLATE))
+        old["2"]["inputs"]["device"] = "default"
+        wf = comfy_backend.build_workflow("pixel art sprite, moth", 7, workflow=old)
+        self.assertEqual(wf["2"]["inputs"]["device"], "cpu")
+        self.assertEqual(old["2"]["inputs"]["device"], "default")  # input not mutated
+
+    def test_render_submits_clip_on_cpu(self):
+        tmp = Path(tempfile.mkdtemp())
+        comfy_backend.render_sprite_comfy("a moth", 1, tmp / "snapped" / "item" / "moth_v0.png",
+                                          comfy_url=self.comfy.url, workflow=comfy_backend.WORKFLOW_TEMPLATE)
+        self.assertEqual(self.comfy.prompts[0]["2"]["inputs"]["device"], "cpu")
+
+    def _spawn_args(self):
+        tmp = Path(tempfile.mkdtemp())
+        py = tmp / ".venv" / "Scripts" / "python.exe"
+        py.parent.mkdir(parents=True)
+        py.write_text("")
+        (tmp / "main.py").write_text("")
+        with mock.patch.object(comfy_backend.subprocess, "Popen") as popen:
+            comfy_backend.ensure_comfy_running("http://127.0.0.1:9", comfy_dir=str(tmp), wait_s=0.1)
+        popen.assert_called_once()
+        return popen.call_args[0][0]
+
+    def test_autostart_passes_reserve_vram(self):
+        args = self._spawn_args()
+        self.assertIn("--reserve-vram", args)
+        self.assertEqual(args[args.index("--reserve-vram") + 1], "1.5")
+        self.assertEqual(args[args.index("--port") + 1], "9")
+
+    def test_default_render_timeout_is_120_and_configurable(self):
+        with mock.patch.dict(comfy_backend.os.environ, {}, clear=False):
+            comfy_backend.os.environ.pop("SPRITE_CODEX_COMFY_TIMEOUT", None)
+            self.assertEqual(comfy_backend.default_render_timeout(), 120.0)
+        with mock.patch.dict(comfy_backend.os.environ, {"SPRITE_CODEX_COMFY_TIMEOUT": "45"}):
+            self.assertEqual(comfy_backend.default_render_timeout(), 45.0)
+        with mock.patch.dict(comfy_backend.os.environ, {"SPRITE_CODEX_COMFY_TIMEOUT": "junk"}):
+            self.assertEqual(comfy_backend.default_render_timeout(), 120.0)
+
+    def test_stalled_render_times_out_and_interrupts(self):
+        self.comfy.hang = True
+        t0 = time.time()
+        with self.assertRaises(comfy_backend.ComfyError) as cm:
+            comfy_backend.wait_for_images("pidX", self.comfy.url, timeout=1.0, poll_s=0.1)
+        self.assertLess(time.time() - t0, 10)
+        self.assertIn("stalled", str(cm.exception))
+        self.assertIn("interrupt", str(cm.exception))
+        self.assertEqual(len(self.comfy.interrupts), 1)
+
+    def test_render_sprite_uses_default_timeout(self):
+        self.comfy.hang = True
+        tmp = Path(tempfile.mkdtemp())
+        with mock.patch.object(comfy_backend, "default_render_timeout", return_value=0.8):
+            with self.assertRaises(comfy_backend.ComfyError) as cm:
+                comfy_backend.render_sprite_comfy("a moth", 1, tmp / "snapped" / "item" / "moth_v0.png",
+                                                  comfy_url=self.comfy.url,
+                                                  workflow=comfy_backend.WORKFLOW_TEMPLATE)
+        self.assertIn("stalled", str(cm.exception))
+        self.assertEqual(len(self.comfy.interrupts), 1)
+
+    def test_cancel_interrupts_comfy(self):
+        self.comfy.hang = True
+        with self.assertRaises(comfy_backend.ComfyError):
+            comfy_backend.wait_for_images("pidX", self.comfy.url, timeout=5, poll_s=0.1,
+                                          cancel_check=lambda: True)
+        self.assertEqual(len(self.comfy.interrupts), 1)
