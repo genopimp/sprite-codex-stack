@@ -56,6 +56,8 @@ IS_WIN = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000 if IS_WIN else 0
 
 _TERMINAL_STAGES = ("done", "idle", "failed", "cancelled")
+# Seconds to let the driver reclaim ComfyUI VRAM after /free before SDXL loads.
+SDXL_VRAM_SETTLE_S = 2.0
 
 STAGES = ["idle", "preparing_prompts", "stopping_qwen", "rendering",
           "starting_qwen", "visual_qa", "done"]
@@ -368,6 +370,7 @@ class RunManager:
         self._parallel = None       # parallel remote-QA session (or None)
         self.state = {"run_id": None, "stage": "idle", "log": []}
         self._log = deque(maxlen=400)
+        self.recover_interrupted_runs()
 
     # -- state helpers -----------------------------------------------------
     def _now(self):
@@ -811,6 +814,73 @@ class RunManager:
         except Exception as exc:  # noqa: BLE001
             self.log(f"WARNING: could not free ComfyUI VRAM: {exc}")
 
+    def recover_interrupted_runs(self) -> list:
+        """Startup cleanup: a run whose state.json is still in a non-terminal
+        stage but has no live pipeline (the harness or its baker was killed
+        mid-flight) is marked failed, so the UI and /api/runs come up clean
+        instead of showing a run stuck in 'rendering' forever."""
+        recovered = []
+        try:
+            dirs = sorted(d for d in self.runs_dir.iterdir() if d.is_dir())
+        except OSError:
+            return recovered
+        for d in dirs:
+            sp = d / "state.json"
+            if not sp.exists():
+                continue
+            try:
+                state = json.loads(sp.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(state, dict):
+                continue
+            stage = state.get("stage")
+            if not stage or stage in _TERMINAL_STAGES:
+                continue
+            state["stage"] = "failed"
+            state["interrupted"] = True
+            state["interrupted_stage"] = stage
+            state["error"] = (f"interrupted: harness stopped while the run was in "
+                             f"'{stage}'")
+            state["current_item"] = None
+            state["eta_seconds"] = None
+            if not state.get("finished_at"):
+                state["finished_at"] = time.time()
+            for pip in state.get("sprite_pips") or []:
+                if isinstance(pip, dict) and pip.get("status") == "active":
+                    pip["status"] = "queued"
+            log = state.get("log")
+            if isinstance(log, list):
+                log.append(f"[{self._now()}] run marked failed on harness startup "
+                           f"(interrupted in '{stage}')")
+            try:
+                write_json_atomic(sp, state)
+                recovered.append(d.name)
+            except OSError as exc:
+                print(f"[warn] could not mark interrupted run {d.name}: {exc}",
+                      file=sys.stderr, flush=True)
+        if recovered:
+            print(f"[harness] marked {len(recovered)} interrupted run(s) failed: "
+                  + ", ".join(recovered), flush=True)
+        return recovered
+
+    def _free_comfy_before_sdxl(self) -> None:
+        """SDXL (bake_art.py) needs most of the 12 GB card. If ComfyUI is up
+        and still holding FLUX.2 weights from an earlier run, unload them
+        first; otherwise the two contend for VRAM and SDXL stalls under WDDM
+        paging. Silently skipped when ComfyUI is not running."""
+        try:
+            if not comfy_backend.check_comfy_health(timeout=1.5).get("ok"):
+                return
+            ok = comfy_backend.free_comfy_vram()
+            if ok:
+                self.log("ComfyUI VRAM released before SDXL render")
+                time.sleep(SDXL_VRAM_SETTLE_S)
+            else:
+                self.log("WARNING: ComfyUI /free did not succeed before SDXL render")
+        except Exception as exc:  # noqa: BLE001 - never block SDXL on ComfyUI
+            self.log(f"WARNING: could not free ComfyUI VRAM before SDXL: {exc}")
+
     def _prepare(self, source: str, run_dir: Path) -> list:
         if self.state.get("mode") == "refine":
             return self._prepare_refinement(run_dir)
@@ -955,6 +1025,7 @@ class RunManager:
             self.log("llama-server not running; nothing to stop")
     def _render_stage(self, run_dir: Path, entries: list) -> bool:
         self.set_stage("rendering")
+        self._free_comfy_before_sdxl()
         order = [p["id"] for p in self._pips()]
         nxt = next((p for p in self._pips() if p.get("status") == "queued"), None)
         if nxt is not None:
