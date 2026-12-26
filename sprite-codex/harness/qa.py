@@ -75,8 +75,13 @@ def ask_qwen_score(description: str, data_uri: str, timeout: float = 180.0,
                 ]},
             ],
             "temperature": 0.2,
-            "max_tokens": 400,
+            "max_tokens": 1024,
             "stream": False,
+            # Qwen4 (--jinja) otherwise spends the whole budget inside <think>
+            # and gets cut off before the JSON. Disable thinking and let
+            # llama-server grammar-enforce a single JSON object.
+            "chat_template_kwargs": {"enable_thinking": False},
+            "response_format": {"type": "json_object"},
         },
         timeout=timeout,
     )

@@ -11,6 +11,7 @@ if str(HARNESS) not in sys.path:
     sys.path.insert(0, str(HARNESS))
 
 import qa  # noqa: E402
+import prompts  # noqa: E402
 
 
 class TestParseScores(unittest.TestCase):
@@ -63,6 +64,61 @@ class TestParseScores(unittest.TestCase):
         for k in qa.SCORE_KEYS:
             self.assertEqual(s[k], 5)  # default when missing
         self.assertEqual(s["notes"], "sparse")
+
+
+class _Capture:
+    """Monkeypatch http_json_post and record the payload that was sent."""
+
+    def __init__(self, module, content):
+        self.module = module
+        self.content = content
+        self.calls = []
+
+    def __enter__(self):
+        self.orig = self.module.http_json_post
+
+        def fake(url, payload, timeout=120.0):
+            self.calls.append({"url": url, "payload": payload, "timeout": timeout})
+            return {"choices": [{"message": {"content": self.content}}]}
+
+        self.module.http_json_post = fake
+        return self
+
+    def __exit__(self, *exc):
+        self.module.http_json_post = self.orig
+        return False
+
+
+class TestThinkingDisabledPayloads(unittest.TestCase):
+    def test_ask_qwen_score_disables_thinking_and_enforces_json(self):
+        answer = ('{"accuracy": 7, "render_quality": 8, "anchor_ease": 6, '
+                  '"style_cohesion": 7, "notes": "ok", "pass_flag": true}')
+        with _Capture(qa, answer) as cap:
+            out = qa.ask_qwen_score("a fungal priest", "data:image/png;base64,AAAA",
+                                    base_url="http://192.168.53.51:8080/")
+        self.assertEqual(out, answer)
+        self.assertEqual(len(cap.calls), 1)
+        self.assertEqual(cap.calls[0]["url"],
+                         "http://192.168.53.51:8080/v1/chat/completions")
+        p = cap.calls[0]["payload"]
+        self.assertEqual(p["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(p["response_format"], {"type": "json_object"})
+        self.assertGreaterEqual(p["max_tokens"], 1024)
+        self.assertIs(p["stream"], False)
+
+    def test_rewrite_prompt_disables_thinking(self):
+        with _Capture(prompts, '"A hunched fungal priest, lavender spore crown"') as cap:
+            out = prompts.rewrite_prompt(
+                "A hunched fungal priest with a drifting lavender spore cloud crown",
+                base_url="http://192.168.53.51:8080")
+        self.assertEqual(out, "A hunched fungal priest, lavender spore crown")
+        self.assertEqual(len(cap.calls), 1)
+        self.assertEqual(cap.calls[0]["url"],
+                         "http://192.168.53.51:8080/v1/chat/completions")
+        p = cap.calls[0]["payload"]
+        self.assertEqual(p["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertGreaterEqual(p["max_tokens"], 512)
+        self.assertIs(p["stream"], False)
 
 
 if __name__ == "__main__":

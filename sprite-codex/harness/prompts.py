@@ -69,8 +69,11 @@ def rewrite_prompt(raw_description: str, timeout: float = 90.0,
                     {"role": "user", "content": raw_description},
                 ],
                 "temperature": 0.4,
-                "max_tokens": 220,
+                "max_tokens": 512,
                 "stream": False,
+                # Qwen4 (--jinja) otherwise burns the token budget on <think>
+                # reasoning and returns an empty or truncated rewrite.
+                "chat_template_kwargs": {"enable_thinking": False},
             },
             timeout=timeout,
         )
