@@ -21,7 +21,7 @@
   }
   header h1 { font-size: 18px; margin: 0; letter-spacing: 1px; }
   header .sub { color: var(--dim); font-size: 12px; }
-  main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px; }
+  main { display: grid; grid-template-columns: 440px 1fr; gap: 16px; padding: 16px 20px; }
   @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
   .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin: 0 0 10px; }
@@ -115,6 +115,84 @@
     border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px;
     display: none; max-width: 420px; z-index: 5;
   }
+  /* ---- pipeline progress + Mini Neural Core ---- */
+  .pipehead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .pipehead h2 { margin: 0; }
+  .keyBtn {
+    font: inherit; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--accent2);
+    background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; cursor: pointer;
+  }
+  .keyBtn:hover, .keyBtn.on { border-color: var(--accent2); box-shadow: 0 0 10px rgba(78,205,196,.45); }
+  #pipeline { align-items: center; gap: 4px; }
+  .step { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; white-space: nowrap; border-radius: 20px;
+    font-size: 11px; background: var(--panel2); color: var(--dim); border: 1px solid var(--line); transition: all .3s; }
+  .step .num { width: 17px; height: 17px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 10px; font-weight: 700; background: #14141c; border: 1px solid var(--line); }
+  .step.done { background: #1d3526; color: var(--ok); border-color: #2c5539; }
+  .step.done .num { background: var(--ok); color: #0b1a10; border-color: var(--ok); }
+  .step.active { color: #fff; border-color: var(--stepc, var(--accent));
+    background: color-mix(in srgb, var(--stepc, var(--accent)) 28%, var(--panel2));
+    box-shadow: 0 0 12px color-mix(in srgb, var(--stepc, var(--accent)) 45%, transparent); }
+  .step.active .num { background: var(--stepc, var(--accent)); color: #0b0b12; border-color: var(--stepc, var(--accent)); animation: stepPulse 1.3s ease-in-out infinite; }
+  .step.failed { background: #4a2229; color: var(--bad); border-color: #6b2f38; }
+  @keyframes stepPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.22); } }
+  .steparrow { color: #4a4a62; font-size: 11px; }
+  .subpill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 20px; font-size: 10.5px;
+    letter-spacing: .5px; color: var(--warn); border: 1px solid #5c4a22; background: #2e2716; }
+  .subpill i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 6px var(--warn); animation: stepPulse 1s infinite; }
+  .subpill.bad { color: var(--bad); border-color: #6b2f38; background: #3a1c22; }
+  .subpill.bad i { background: var(--bad); box-shadow: 0 0 6px var(--bad); }
+  .pipebody { display: flex; gap: 12px; align-items: center; margin: 4px 0 12px; }
+  .pipestatus { flex: 1; min-width: 0; }
+  #stagelabel { font-size: 13px; font-weight: 600; margin: 0 0 3px; }
+  #progressline { font-size: 12px; color: var(--text); margin: 0 0 7px; min-height: 17px; word-break: break-word; }
+  #progressline .cur { color: var(--accent2); }
+  #progressline .cnt { font-variant-numeric: tabular-nums; color: var(--dim); }
+  #progressfill { transition: width .4s, background .6s; }
+  #progresstime { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--dim); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  #progresstime b { color: var(--text); font-weight: 600; }
+  #progresseta b { color: var(--accent2); }
+  .minicorewrap { position: relative; width: 150px; height: 150px; flex: none; cursor: pointer; }
+  #minicore { width: 150px; height: 150px; display: block; overflow: visible; }
+  .coreq { position: absolute; right: -2px; top: -2px; width: 20px; height: 20px; border-radius: 50%; padding: 0;
+    font-size: 11px; line-height: 18px; color: var(--accent2); background: rgba(8,10,20,.85); border: 1px solid var(--line); }
+  .coreq:hover, .coreq.on { border-color: var(--accent2); box-shadow: 0 0 8px rgba(78,205,196,.5); }
+  #mcGlow { transition: opacity .8s; animation: coreBreath var(--breath, 4s) ease-in-out infinite; transform-origin: 75px 75px; transform-box: view-box; }
+  @keyframes coreBreath { 0%,100% { opacity: .5; transform: scale(.95); } 50% { opacity: .95; transform: scale(1.05); } }
+  #mcOrbit { transform-origin: 75px 75px; transform-box: view-box; animation: coreSpin var(--orbit, 24s) linear infinite; transition: stroke .8s; }
+  #mcOrbit2 { transform-origin: 75px 75px; transform-box: view-box; animation: coreSpinR calc(var(--orbit, 24s) * 1.6) linear infinite; transition: stroke .8s; }
+  @keyframes coreSpin { to { transform: rotate(360deg); } }
+  @keyframes coreSpinR { to { transform: rotate(-360deg); } }
+  #mcArc { transition: stroke-dashoffset .5s, stroke .8s; }
+  #mcCore { transition: stroke .8s; }
+  .pip { transition: fill .4s; cursor: default; }
+  .pip.active { animation: pipPulse .9s ease-in-out infinite; }
+  @keyframes pipPulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  #mcCenter { font: 700 20px "Segoe UI", system-ui, sans-serif; fill: #eef; text-anchor: middle; }
+  #mcCenterSub { font: 600 7.5px "Segoe UI", system-ui, sans-serif; letter-spacing: 1.5px; fill: #9a9ab0; text-anchor: middle; }
+  #pipTip { position: fixed; z-index: 90; pointer-events: none; display: none; padding: 4px 8px; border-radius: 6px;
+    background: rgba(8,12,24,.94); border: 1px solid rgba(120,180,255,.3); color: #dbeafe; font-size: 11.5px; white-space: nowrap; }
+  #legendPop { position: fixed; z-index: 80; width: 340px; max-width: calc(100vw - 16px); display: none; flex-direction: column;
+    background: rgba(8,12,24,.9); border: 1px solid rgba(120,180,255,.28); border-radius: 14px; backdrop-filter: blur(16px);
+    box-shadow: 0 12px 40px rgba(0,0,0,.6), 0 0 24px rgba(78,205,196,.4), inset 0 1px 0 rgba(255,255,255,.06); overflow: hidden; color: #dbeafe; }
+  #legendPop.open { display: flex; animation: popin .18s ease; }
+  @keyframes popin { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+  #legendPop::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, #4ecdc4, transparent); }
+  .popHead { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 8px; cursor: move; user-select: none; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .popHead span { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: #7c8db5; font-weight: 600; }
+  .popHead span b { color: #4ecdc4; font-weight: 700; }
+  .popHead small { display: block; font-size: 9.5px; letter-spacing: 1px; color: #7c8db5; text-transform: none; margin-top: 2px; }
+  .popClose { background: transparent; border: 1px solid rgba(120,180,255,.2); color: #dbeafe; border-radius: 7px; width: 24px; height: 24px; line-height: 20px; font-size: 16px; cursor: pointer; padding: 0; }
+  .popClose:hover { border-color: #4ecdc4; color: #4ecdc4; }
+  .popBody { padding: 6px 8px 8px; overflow: auto; max-height: calc(100vh - 80px); }
+  .lg { display: grid; grid-template-columns: 12px 1fr auto; grid-template-rows: auto auto; column-gap: 7px; align-items: center; padding: 3px 6px; border-radius: 7px; border: 1px solid transparent; }
+  .lg i { grid-row: span 2; width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 6px rgba(255,255,255,.15); }
+  .lg i.round { border-radius: 50%; }
+  .lg .el { grid-column: 2; grid-row: 1; font-size: 11.5px; color: #dbeafe; letter-spacing: .3px; }
+  .lg .mt { grid-column: 2; grid-row: 2; font-size: 9.5px; color: #7c8db5; letter-spacing: 1px; text-transform: uppercase; }
+  .lg b { grid-column: 3; grid-row: span 2; font-size: 12px; font-variant-numeric: tabular-nums; color: #67e8f9; font-weight: 700; text-align: right; white-space: nowrap; }
+  .lg:hover { background: rgba(255,255,255,.05); border-color: #4ecdc4; }
+  @media (max-width: 480px) { .pipebody { flex-direction: column-reverse; } }
 </style>
 </head>
 <body>
@@ -162,11 +240,55 @@
         <button class="danger" id="btncancel">Cancel Run</button>
       </div>
     </div>
-    <div class="panel" style="margin-top:16px">
-      <h2>Pipeline</h2>
+    <div class="panel" style="margin-top:16px" id="pipelinepanel">
+      <div class="pipehead">
+        <h2>Pipeline</h2>
+        <button type="button" class="keyBtn" id="coreKeyBtn" aria-expanded="false" aria-controls="legendPop" title="Show what each Mini Neural Core animation means">Core Key &#8599;</button>
+      </div>
       <div id="pipeline"></div>
-      <div id="stagelabel">Idle</div>
-      <div id="progressbar"><div id="progressfill"></div></div>
+      <div class="pipebody">
+        <div class="pipestatus">
+          <div id="stagelabel">Idle</div>
+          <div id="progressline"></div>
+          <div id="progressbar"><div id="progressfill"></div></div>
+          <div id="progresstime">
+            <span id="progresselapsed">Elapsed <b>--:--</b></span>
+            <span id="progresseta"></span>
+            <span id="progressrate"></span>
+          </div>
+        </div>
+        <div class="minicorewrap" id="minicorewrap" title="Mini Neural Core - click for the key">
+          <svg id="minicore" viewBox="0 0 150 150" role="img" aria-label="Mini Neural Core">
+            <defs>
+              <radialGradient id="mcGlowGrad" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#64748b" stop-opacity=".85" id="mcGlowStop0"/>
+                <stop offset="55%" stop-color="#64748b" stop-opacity=".28" id="mcGlowStop1"/>
+                <stop offset="100%" stop-color="#64748b" stop-opacity="0" id="mcGlowStop2"/>
+              </radialGradient>
+              <radialGradient id="mcCoreGrad" cx="40%" cy="35%" r="70%">
+                <stop offset="0%" stop-color="#ffffff" stop-opacity=".55"/>
+                <stop offset="45%" stop-color="#64748b" stop-opacity=".55" id="mcCoreStop"/>
+                <stop offset="100%" stop-color="#0b0b14" stop-opacity=".95"/>
+              </radialGradient>
+              <filter id="mcBlur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>
+            </defs>
+            <circle id="mcGlow" cx="75" cy="75" r="50" fill="url(#mcGlowGrad)"/>
+            <circle cx="75" cy="75" r="69" fill="none" stroke="#23233a" stroke-width="4"/>
+            <circle id="mcArc" cx="75" cy="75" r="69" fill="none" stroke="#64748b" stroke-width="4"
+              stroke-linecap="round" transform="rotate(-90 75 75)" stroke-dasharray="433.54" stroke-dashoffset="433.54"/>
+            <circle id="mcOrbit" cx="75" cy="75" r="62" fill="none" stroke="#64748b" stroke-width="1.2"
+              stroke-dasharray="3 7" opacity=".8"/>
+            <circle id="mcOrbit2" cx="75" cy="75" r="40" fill="none" stroke="#64748b" stroke-width="1"
+              stroke-dasharray="10 6 2 6" opacity=".7"/>
+            <g id="mcPips"></g>
+            <circle id="mcCore" cx="75" cy="75" r="31" fill="url(#mcCoreGrad)" stroke="#64748b" stroke-width="1.4"/>
+            <circle cx="75" cy="75" r="31" fill="none" stroke="#ffffff" stroke-opacity=".08"/>
+            <text id="mcCenter" x="75" y="78">&#8212;</text>
+            <text id="mcCenterSub" x="75" y="90">IDLE</text>
+          </svg>
+          <button type="button" class="coreq" id="coreHelpBtn" aria-label="Mini Neural Core key" title="What do the core animations mean?">?</button>
+        </div>
+      </div>
       <div id="logtail"></div>
     </div>
   </section>
@@ -195,6 +317,11 @@
   </section>
 </main>
 <div id="toast"></div>
+<div id="pipTip"></div>
+<div id="legendPop" role="dialog" aria-label="Mini Neural Core key">
+  <div class="popHead" id="legendPopHead"><div><span>Mini Neural Core <b>Key</b></span><small>Every element is bound 1-to-1 to a sprite pipeline metric &middot; drag to move</small></div><button type="button" class="popClose" id="legendPopClose" aria-label="Close" title="Close (Esc)">&times;</button></div>
+  <div class="popBody" id="legendPopBody"></div>
+</div>
 <script>
 "use strict";
 const STAGE_ORDER = ["idle","preparing_prompts","stopping_qwen","rendering",
@@ -211,7 +338,7 @@ const SCORE_LABELS = {
 const state = {
   runId: null, results: [], sortBy: "overall",
   search: "", minScore: 0, banded: false,
-  poll: null,
+  poll: null, pipeStage: "idle", pipeState: {},
   llmTarget: "local", llmHealthSeq: 0, llmHealthTimer: null,
 };
 const $ = id => document.getElementById(id);
@@ -233,40 +360,368 @@ async function api(path, opts) {
 }
 
 // ---------------------------------------------------------------- pipeline UI
-function renderPipeline(stage, st) {
+// ---------------------------------------------------------------- pipeline progress + Mini Neural Core
+const STEPS = [
+  { key: "prep", label: "Prompt Prep", color: "#22d3ee" },
+  { key: "render", label: "SDXL Render", color: "#ff6b3d" },
+  { key: "qa", label: "Visual QA", color: "#a78bfa" },
+  { key: "done", label: "Done", color: "#34d399" },
+];
+// stage -> [completed steps, active step index (-1 = none)]
+const STEP_MAP = {
+  idle: [0, -1], preparing_prompts: [0, 0], stopping_qwen: [1, -1], rendering: [1, 1],
+  starting_qwen: [2, -1], visual_qa: [2, 2], done: [4, -1],
+};
+const CORE_COLORS = {
+  idle: "#64748b", preparing_prompts: "#22d3ee", stopping_qwen: "#fbbf24", starting_qwen: "#fbbf24",
+  rendering: "#ff6b3d", visual_qa: "#8b5cf6", done: "#34d399", failed: "#f43f5e", cancelled: "#f43f5e",
+};
+const ACTIVE_STAGES = ["preparing_prompts", "stopping_qwen", "rendering", "starting_qwen", "visual_qa"];
+const PIP_COLORS = { queued: "#3a3a52", active: "#ffffff", rendered: "#38bdf8" };
+const SVGNS = "http://www.w3.org/2000/svg";
+
+function llmShort(st) {
+  if (st.llm_target === "monolith") return "Monolith";
+  if (st.llm_target === "custom") return st.llm_url || "custom LLM";
+  return "Local";
+}
+function stageProgress(stage, st) {
+  // returns {done, total, frac, verb}
+  let done = 0, total = 0, verb = "";
+  if (stage === "preparing_prompts") {
+    done = st.prep_done || 0; total = st.prep_total || 0; verb = st.rewrite === false ? "Preparing" : "Rewriting";
+  } else if (stage === "rendering") {
+    done = st.render_done || 0; total = st.render_total || 0; verb = "Rendering";
+  } else if (stage === "visual_qa") {
+    done = st.qa_done || 0; total = st.qa_total || 0; verb = "Scoring";
+  } else if (stage === "done") {
+    done = st.qa_total || st.render_total || 0; total = done; verb = "Done";
+  } else if (stage === "stopping_qwen") {
+    done = st.prep_done || 0; total = st.prep_total || 0; verb = "Stopping Qwen";
+  } else if (stage === "starting_qwen") {
+    done = st.render_done || 0; total = st.render_total || 0; verb = "Starting Qwen";
+  }
+  let frac;
+  if (stage === "done") frac = 1;
+  else if (total > 0) frac = Math.min(1, done / total);
+  else if (stage === "preparing_prompts") frac = 0.02;
+  else frac = 0;
+  return { done, total, frac, verb };
+}
+function fmtClock(sec) {
+  if (sec == null || !isFinite(sec) || sec < 0) return "--:--";
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mm = String(m).padStart(2, "0"), ss = String(s).padStart(2, "0");
+  return h ? h + ":" + mm + ":" + ss : mm + ":" + ss;
+}
+function fmtEta(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h) return h + "h " + m + "m";
+  if (m) return m + "m " + s + "s";
+  return s + "s";
+}
+function renderStepper(stage, st) {
   const wrap = $("pipeline");
   wrap.innerHTML = "";
-  const idx = STAGE_ORDER.indexOf(stage);
-  const terminalBad = (stage === "failed" || stage === "cancelled");
-  STAGE_ORDER.forEach((s, i) => {
+  const bad = stage === "failed" || stage === "cancelled";
+  let completed, active;
+  if (bad) {
+    // infer how far the run got from its counters
+    if ((st.qa_done || 0) > 0 || (st.scored_count || 0) > 0) { completed = 2; active = 2; }
+    else if (st.render_total && (st.prep_total || 0) > 0 && (st.prep_done || 0) >= st.prep_total) { completed = 1; active = 1; }
+    else { completed = 0; active = 0; }
+  } else {
+    [completed, active] = STEP_MAP[stage] || [0, -1];
+  }
+  STEPS.forEach((s, i) => {
+    if (i) {
+      const a = document.createElement("span");
+      a.className = "steparrow"; a.textContent = "\u2192";
+      wrap.appendChild(a);
+    }
     const el = document.createElement("span");
-    el.className = "stage";
-    if (s === stage) el.className += terminalBad ? " failed" : " active";
-    else if (idx >= 0 && i < idx) el.className += " done";
-    el.textContent = STAGE_LABELS[s] || s;
+    el.className = "step";
+    el.dataset.step = s.key;
+    el.style.setProperty("--stepc", s.color);
+    const num = document.createElement("span");
+    num.className = "num";
+    if (i < completed && !(bad && i === active)) { el.className += " done"; num.textContent = "\u2713"; }
+    else if (i === active && bad) { el.className += " failed"; num.textContent = "\u2715"; }
+    else if (i === active) { el.className += " active"; num.textContent = String(i + 1); }
+    else num.textContent = String(i + 1);
+    el.appendChild(num);
+    el.appendChild(document.createTextNode(s.label));
     wrap.appendChild(el);
   });
-  if (terminalBad) {
-    const el = document.createElement("span");
-    el.className = "stage failed";
-    el.textContent = STAGE_LABELS[stage] || stage;
-    wrap.appendChild(el);
+  let pill = null;
+  if (stage === "stopping_qwen") pill = "Stopping Qwen (freeing VRAM)";
+  else if (stage === "starting_qwen") pill = st.llm_target === "monolith" || st.llm_target === "custom"
+    ? "Checking " + llmShort(st) + " LLM" : "Starting Qwen";
+  else if (bad) pill = STAGE_LABELS[stage] || stage;
+  if (pill) {
+    const p = document.createElement("span");
+    p.className = "subpill" + (bad ? " bad" : "");
+    p.id = "stagesubpill";
+    p.innerHTML = "<i></i>";
+    p.appendChild(document.createTextNode(pill));
+    wrap.appendChild(p);
   }
-  let label = STAGE_LABELS[stage] || stage || "Idle";
-  let frac = 0;
-  if (stage === "rendering") {
-    label = "Rendering Sprites (" + (st.render_done||0) + "/" + (st.render_total||0) + ")";
-    frac = st.render_total ? (st.render_done||0) / st.render_total : 0;
-  } else if (stage === "visual_qa") {
-    label = "Visual QA (" + (st.qa_done||0) + "/" + (st.qa_total||0) + ")";
-    frac = st.qa_total ? (st.qa_done||0) / st.qa_total : 0;
-  } else if (stage === "done") { frac = 1; }
-  else if (stage === "preparing_prompts") frac = 0.05;
-  else if (stage === "stopping_qwen") frac = 0.15;
-  else if (stage === "starting_qwen") frac = (st.render_total && st.render_done >= st.render_total) ? 0.7 : 0.6;
-  $("stagelabel").textContent = label + (st.error ? "  —  " + st.error : "");
-  $("progressfill").style.width = Math.round(frac * 100) + "%";
 }
+function renderPipeline(stage, st) {
+  stage = stage || "idle";
+  st = st || {};
+  state.pipeStage = stage;
+  state.pipeState = st;
+  renderStepper(stage, st);
+  const pr = stageProgress(stage, st);
+  let label = STAGE_LABELS[stage] || stage;
+  if (stage === "starting_qwen" && (st.llm_target === "monolith" || st.llm_target === "custom")) label = "Checking " + llmShort(st) + " LLM";
+  $("stagelabel").textContent = label + (st.error ? "  \u2014  " + st.error : "");
+
+  const line = $("progressline");
+  line.innerHTML = "";
+  if (pr.total > 0 && stage !== "idle") {
+    const pct = Math.round(pr.frac * 100);
+    const cnt = document.createElement("span");
+    cnt.className = "cnt";
+    cnt.textContent = pr.verb + " " + pr.done + "/" + pr.total + " \u00b7 " + pct + "%";
+    line.appendChild(cnt);
+    if (st.current_item && ACTIVE_STAGES.includes(stage)) {
+      const c = document.createElement("span");
+      c.className = "cur";
+      let txt = " \u00b7 " + st.current_item;
+      if (stage === "preparing_prompts" || stage === "visual_qa") txt += " on " + llmShort(st);
+      c.textContent = txt;
+      line.appendChild(c);
+    }
+  } else if (stage === "idle") {
+    line.textContent = "No run in progress.";
+  } else if (ACTIVE_STAGES.includes(stage)) {
+    line.textContent = label + "\u2026";
+  }
+  const fill = $("progressfill");
+  fill.style.width = Math.round(pr.frac * 100) + "%";
+  const col = CORE_COLORS[stage] || CORE_COLORS.idle;
+  fill.style.background = "linear-gradient(90deg, " + col + ", " + col + "aa)";
+
+  const eta = $("progresseta");
+  if (typeof st.eta_seconds === "number" && ACTIVE_STAGES.includes(stage)) {
+    eta.innerHTML = "ETA <b>~" + fmtEta(st.eta_seconds) + "</b>";
+  } else eta.textContent = "";
+  const rate = $("progressrate");
+  rate.textContent = (typeof st.items_per_min === "number" && ACTIVE_STAGES.includes(stage))
+    ? st.items_per_min.toFixed(1) + "/min" : "";
+  tickElapsed();
+  renderMiniCore(stage, st, pr);
+}
+function tickElapsed() {
+  const st = state.pipeState || {};
+  const stage = state.pipeStage || "idle";
+  const el = $("progresselapsed").querySelector("b");
+  if (typeof st.started_at !== "number") {
+    // older runs (before progress telemetry): fall back to created timestamp
+    const c = st.created ? Date.parse(st.created) / 1000 : NaN;
+    if (!isFinite(c) || ACTIVE_STAGES.includes(stage)) { el.textContent = "--:--"; return; }
+    el.textContent = "--:--";
+    return;
+  }
+  let end;
+  if (ACTIVE_STAGES.includes(stage)) end = Date.now() / 1000;
+  else if (typeof st.finished_at === "number") end = st.finished_at;
+  else { el.textContent = "--:--"; return; }
+  el.textContent = fmtClock(end - st.started_at);
+}
+setInterval(tickElapsed, 1000);
+
+function pipColor(p) {
+  if (p.status === "scored" && typeof p.score === "number") {
+    if (p.score >= 8.0) return "#34d399";
+    if (p.score >= 6.5) return "#22d3ee";
+    if (p.score >= 4.5) return "#fbbf24";
+    return "#f43f5e";
+  }
+  if (p.status === "scored") return "#38bdf8";
+  return PIP_COLORS[p.status] || PIP_COLORS.queued;
+}
+function renderMiniCore(stage, st, pr) {
+  const svg = $("minicore");
+  if (!svg) return;
+  const col = CORE_COLORS[stage] || CORE_COLORS.idle;
+  ["mcGlowStop0", "mcGlowStop1", "mcGlowStop2"].forEach(id => $(id).setAttribute("stop-color", col));
+  $("mcCoreStop").setAttribute("stop-color", col);
+  $("mcCore").setAttribute("stroke", col);
+  $("mcOrbit").setAttribute("stroke", col);
+  $("mcOrbit2").setAttribute("stroke", col);
+  $("mcArc").setAttribute("stroke", col);
+  svg.style.filter = "drop-shadow(0 0 " + (ACTIVE_STAGES.includes(stage) ? 7 : 4) + "px " + col + "66)";
+
+  // outer progress arc = active stage done/total
+  const C = 2 * Math.PI * 69;
+  $("mcArc").setAttribute("stroke-dasharray", C.toFixed(2));
+  $("mcArc").setAttribute("stroke-dashoffset", (C * (1 - pr.frac)).toFixed(2));
+
+  // orbital speed = throughput + activity
+  const ipm = typeof st.items_per_min === "number" ? st.items_per_min : 0;
+  let orbit, breath;
+  if (ACTIVE_STAGES.includes(stage)) {
+    orbit = Math.max(1.5, 9 / (1 + ipm / 3));
+    breath = Math.max(0.8, 2.6 / (1 + ipm / 6));
+  } else if (stage === "done") { orbit = 30; breath = 5; }
+  else { orbit = 40; breath = 4.5; }
+  const wrap = $("minicorewrap");
+  wrap.style.setProperty("--orbit", orbit.toFixed(2) + "s");
+  wrap.style.setProperty("--breath", breath.toFixed(2) + "s");
+  wrap.dataset.orbit = orbit.toFixed(2);
+
+  // pips
+  const g = $("mcPips");
+  const pips = Array.isArray(st.sprite_pips) ? st.sprite_pips : [];
+  const n = pips.length;
+  const key = JSON.stringify(pips);
+  if (g.dataset.key !== key) {
+    g.dataset.key = key;
+    g.innerHTML = "";
+    const rings = n > 40 ? 2 : 1;
+    pips.forEach((p, i) => {
+      const ring = rings === 2 ? i % 2 : 0;
+      const idx = rings === 2 ? Math.floor(i / 2) : i;
+      const cnt = rings === 2 ? Math.ceil((n - ring) / 2) : n;
+      const R = rings === 2 ? (ring ? 46.5 : 53.5) : 53.5;
+      const ang = -Math.PI / 2 + (idx + (ring ? 0.5 : 0)) * 2 * Math.PI / Math.max(1, cnt);
+      const c = document.createElementNS(SVGNS, "circle");
+      const spacing = 2 * Math.PI * R / Math.max(1, cnt);
+      const r = Math.max(1.1, Math.min(rings === 2 ? 2.6 : 3.4, spacing * 0.36));
+      c.setAttribute("cx", (75 + R * Math.cos(ang)).toFixed(2));
+      c.setAttribute("cy", (75 + R * Math.sin(ang)).toFixed(2));
+      c.setAttribute("r", r.toFixed(2));
+      const pc = pipColor(p);
+      c.setAttribute("fill", pc);
+      c.setAttribute("class", "pip" + (p.status === "active" ? " active" : ""));
+      if (p.status !== "queued") c.style.filter = "drop-shadow(0 0 2.5px " + pc + ")";
+      c.dataset.id = p.id;
+      c.dataset.status = p.status;
+      c.addEventListener("mousemove", ev => showPipTip(ev, p));
+      c.addEventListener("mouseleave", hidePipTip);
+      g.appendChild(c);
+    });
+  }
+  g.dataset.count = String(n);
+
+  // center readout
+  const center = $("mcCenter"), sub = $("mcCenterSub");
+  const scored = st.scored_count || 0;
+  if ((stage === "visual_qa" || stage === "done" || ((stage === "failed" || stage === "cancelled") && scored)) && typeof st.avg_score === "number") {
+    center.textContent = st.avg_score.toFixed(1) + "\u2605";
+    sub.textContent = "AVG SCORE";
+  } else if (stage === "visual_qa") {
+    center.textContent = Math.round(pr.frac * 100) + "%";
+    sub.textContent = "QA";
+  } else if (stage === "preparing_prompts" || stage === "stopping_qwen") {
+    center.textContent = Math.round(pr.frac * 100) + "%";
+    sub.textContent = "PREP";
+  } else if (stage === "rendering" || stage === "starting_qwen") {
+    center.textContent = Math.round(pr.frac * 100) + "%";
+    sub.textContent = "RENDER";
+  } else if (stage === "failed" || stage === "cancelled") {
+    center.textContent = "!";
+    sub.textContent = stage.toUpperCase();
+  } else if (stage === "done") {
+    center.textContent = "100%";
+    sub.textContent = "DONE";
+  } else {
+    center.textContent = "\u2014";
+    sub.textContent = "IDLE";
+  }
+  center.setAttribute("fill", stage === "idle" ? "#9a9ab0" : "#f1f5ff");
+  wrap.dataset.stage = stage;
+  if ($("legendPop").classList.contains("open")) fillLegend();
+}
+function showPipTip(ev, p) {
+  const t = $("pipTip");
+  const statusTxt = p.status === "scored" && typeof p.score === "number"
+    ? "score " + p.score.toFixed(1) : (p.status === "scored" ? "QA error (no score)" : p.status);
+  t.textContent = p.id + " \u00b7 " + statusTxt;
+  t.style.display = "block";
+  t.style.left = (ev.clientX + 12) + "px";
+  t.style.top = (ev.clientY + 12) + "px";
+}
+function hidePipTip() { $("pipTip").style.display = "none"; }
+
+// ---- legend popup (Mission Control style) ----
+function legendRow(color, round, el, metric, val) {
+  return '<div class="lg"><i class="' + (round ? "round" : "") + '" style="background:' + color + '"></i>' +
+    '<span class="el">' + el + '</span><span class="mt">' + metric + '</span><b>' + esc(val) + "</b></div>";
+}
+function fillLegend() {
+  const st = state.pipeState || {};
+  const stage = state.pipeStage || "idle";
+  const pr = stageProgress(stage, st);
+  const pips = Array.isArray(st.sprite_pips) ? st.sprite_pips : [];
+  const counts = { queued: 0, active: 0, rendered: 0, scored: 0 };
+  pips.forEach(p => { counts[p.status] = (counts[p.status] || 0) + 1; });
+  const orbit = $("minicorewrap").dataset.orbit || "";
+  $("legendPopBody").innerHTML =
+    legendRow(CORE_COLORS[stage] || "#64748b", false, "Core glow &amp; hue", "active stage", STAGE_LABELS[stage] || stage) +
+    legendRow("#67e8f9", false, "Orbital ring speed", "throughput items/min (stage active)",
+      (typeof st.items_per_min === "number" ? st.items_per_min.toFixed(1) + "/min" : "\u2014") + (orbit ? " \u00b7 " + orbit + "s/rev" : "")) +
+    legendRow(CORE_COLORS[stage] || "#64748b", false, "Outer progress arc", "active stage done / total",
+      pr.total ? pr.done + "/" + pr.total + " \u00b7 " + Math.round(pr.frac * 100) + "%" : Math.round(pr.frac * 100) + "%") +
+    legendRow("#f1f5ff", false, "Center readout", "phase % (prep/render) or avg QA score",
+      $("mcCenter").textContent) +
+    legendRow("#3a3a52", true, "Pip \u00b7 dim slate", "sprite queued", String(counts.queued || 0)) +
+    legendRow("#ffffff", true, "Pip \u00b7 bright pulsing", "sprite active now", st.current_item || String(counts.active || 0)) +
+    legendRow("#38bdf8", true, "Pip \u00b7 cyan/blue", "sprite rendered", String(counts.rendered || 0)) +
+    legendRow("#34d399", true, "Pip \u00b7 emerald", "QA score \u2265 8.0", "") +
+    legendRow("#22d3ee", true, "Pip \u00b7 cyan", "QA score 6.5 \u2013 7.9", "") +
+    legendRow("#fbbf24", true, "Pip \u00b7 amber", "QA score 4.5 \u2013 6.4", "") +
+    legendRow("#f43f5e", true, "Pip \u00b7 red", "QA score &lt; 4.5", String(counts.scored || 0) + " scored") +
+    legendRow("#a78bfa", false, "Stage hues", "prep cyan \u00b7 swap amber \u00b7 render orange-magenta \u00b7 QA violet \u00b7 done emerald \u00b7 fail crimson", "");
+}
+(function initLegend() {
+  const pop = $("legendPop"), head = $("legendPopHead");
+  const btns = [$("coreKeyBtn"), $("coreHelpBtn")];
+  function place() {
+    const r = $("minicorewrap").getBoundingClientRect();
+    let left = r.right + 10, top = r.top;
+    if (left + 340 > window.innerWidth - 8) left = Math.max(8, r.left - 350);
+    if (left < 8) left = 8;
+    top = Math.max(8, Math.min(top, window.innerHeight - pop.offsetHeight - 8));
+    pop.style.left = left + "px"; pop.style.top = top + "px";
+  }
+  function open() {
+    fillLegend(); pop.classList.add("open"); place();
+    btns.forEach(b => { b.classList.add("on"); b.setAttribute("aria-expanded", "true"); });
+  }
+  function close() {
+    pop.classList.remove("open");
+    btns.forEach(b => { b.classList.remove("on"); b.setAttribute("aria-expanded", "false"); });
+  }
+  function toggle(ev) { ev.stopPropagation(); pop.classList.contains("open") ? close() : open(); }
+  btns.forEach(b => b.addEventListener("click", toggle));
+  $("minicore").addEventListener("click", toggle);
+  $("legendPopClose").addEventListener("click", close);
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape") close(); });
+  document.addEventListener("click", ev => {
+    if (pop.classList.contains("open") && !pop.contains(ev.target) && !$("minicorewrap").contains(ev.target)
+        && ev.target !== $("coreKeyBtn")) close();
+  });
+  let drag = null;
+  head.addEventListener("mousedown", ev => {
+    if (ev.target.closest(".popClose")) return;
+    const r = pop.getBoundingClientRect();
+    drag = { dx: ev.clientX - r.left, dy: ev.clientY - r.top };
+    ev.preventDefault();
+  });
+  document.addEventListener("mousemove", ev => {
+    if (!drag) return;
+    pop.style.left = Math.max(0, ev.clientX - drag.dx) + "px";
+    pop.style.top = Math.max(0, ev.clientY - drag.dy) + "px";
+  });
+  document.addEventListener("mouseup", () => { drag = null; });
+})();
+
 function renderLog(lines) {
   const el = $("logtail");
   const text = (lines || []).join("\n");

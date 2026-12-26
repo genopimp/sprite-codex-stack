@@ -66,6 +66,36 @@ run's `state.json`. CLI: `python runner.py <source> [variants] --monolith`.
 
 Cancel Run kills the baker child process and restores llama-server.
 
+## Pipeline progress & Mini Neural Core
+
+The **Pipeline** panel shows a 4-step stepper (**1. Prompt Prep -> 2. SDXL Render
+-> 3. Visual QA -> 4. Done**; completed = emerald check, active = pulsing stage
+colour). The GPU-swap stages appear as a small amber pill (*Stopping Qwen*,
+*Starting Qwen* / *Checking Monolith LLM*). Below it: the active stage line with
+`X/N`, percentage and current sprite (e.g. `Rewriting 4/10 · 40% ·
+orchid_crowned_pilgrim on Monolith`), a progress bar, elapsed `MM:SS` (ticks every
+second while running), `ETA ~Xm Ys` and throughput `N/min`.
+
+Beside it sits a 150 px **Mini Neural Core** whose visuals bind 1-to-1 to the
+run's `state.json` telemetry:
+
+| Core element | Driven by |
+|---|---|
+| Glow & hue | stage: idle slate, prep cyan, stopping/starting Qwen amber, rendering orange-magenta, visual QA violet, done emerald, failed/cancelled crimson |
+| Orbital ring speed | `items_per_min` while a stage is active (faster = higher throughput); slow drift when idle/done |
+| Outer progress arc | active stage `done / total` |
+| Center readout | phase % during prep/render; live `avg_score` (e.g. `6.7★`) during QA/done |
+| Sprite pips (one per rendered sprite, two rings above 40) | `sprite_pips`: dim slate queued, white pulsing active, cyan/blue rendered, scored: emerald >= 8.0, cyan 6.5-7.9, amber 4.5-6.4, red < 4.5. Hover a pip for its id + score |
+
+Click the core, the **?** button or **Core Key** for a popup legend (Mission
+Control style) showing each binding's live value.
+
+New `state.json` fields: `prep_done`, `prep_total`, `current_item`,
+`started_at`, `stage_started_at`, `finished_at`, `items_per_min`,
+`eta_seconds`, `avg_score`, `best_score`, `scored_count`, `last_sprite`,
+`sprite_pips` (`[{id, status, score}]`; pip ids are `<id>_v<k>` when the run
+has more than one variant). Older runs without these fields still display.
+
 ## Scoring rubric (1-10 integers, from Qwen vision)
 
 | Metric          | Weight | Meaning                                                        |
