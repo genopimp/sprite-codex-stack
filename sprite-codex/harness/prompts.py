@@ -82,3 +82,104 @@ def rewrite_prompt(raw_description: str, timeout: float = 90.0,
         return text or None
     except Exception:  # noqa: BLE001 - rewriting is best-effort
         return None
+
+REFINE_SYSTEM = (
+    "You improve SDXL pixel-art SUBJECT prompts for a sprite that was already "
+    "rendered and critiqued by a visual QA reviewer. "
+    "Rules:\n"
+    "- Output ONLY the improved prompt text, one line, no quotes, no explanations.\n"
+    "- KEEP what worked in the previous prompt (subject, pose, palette that matched).\n"
+    "- Directly fix every weakness named in the QA notes.\n"
+    "- If accuracy is below 7, reinforce the missing motifs from the original "
+    "description.\n"
+    "- If render_quality is below 7, ask for one single centered silhouette with "
+    "clean contrast and readable shapes.\n"
+    "- If anchor_ease is below 7, make the head, limbs and core distinct, with the "
+    "subject front-facing.\n"
+    "- If style_cohesion is below 7, use bolder, simpler shapes and a limited "
+    "saturated palette.\n"
+    "- Apply the user's guidance note if one is given.\n"
+    "- Do NOT include generic style boilerplate such as 'pixel art', '16-bit', "
+    "'sprite', 'transparent background', 'white background', 'grey background', "
+    "'high quality' - the renderer adds framing itself.\n"
+    "- Do NOT use multiplicity words like 'thrice', 'triplet', 'three', 'multiple' "
+    "- they split the frame into several mini sprites.\n"
+    "- Keep it under 60 words, comma-separated phrases."
+)
+
+_QA_FIELDS = ("accuracy", "render_quality", "anchor_ease", "style_cohesion", "overall")
+
+
+def build_refine_message(raw_description: str, previous_prompt: str,
+                         qa_scores: dict | None, user_note: str = "") -> str:
+    qa = qa_scores if isinstance(qa_scores, dict) else {}
+    lines = [
+        "Original description:",
+        str(raw_description or "").strip() or "(none)",
+        "",
+        "Previous SDXL prompt:",
+        str(previous_prompt or "").strip() or "(none)",
+        "",
+        "QA scores (1-10):",
+    ]
+    any_score = False
+    for k in _QA_FIELDS:
+        v = qa.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            lines.append(f"- {k}: {v}")
+            any_score = True
+    if not any_score:
+        lines.append("- (no scores available)")
+    notes = str(qa.get("notes") or "").strip()
+    lines += ["", "QA critique notes:", notes or "(none)"]
+    note = str(user_note or "").strip()
+    if note:
+        lines += ["", "User guidance for this loop:", note]
+    lines += ["", "Write the improved SDXL subject prompt now."]
+    return "\n".join(lines)
+
+
+def refine_prompt(raw_description: str, previous_prompt: str,
+                  qa_scores: dict | None, user_note: str = "",
+                  base_url: str | None = None, timeout: float = 90.0) -> str:
+    """Ask Qwen (local by default, or base_url e.g. Monolith) to improve a
+    previous SDXL subject prompt using QA feedback + optional user note.
+
+    Always returns a usable prompt: falls back to previous_prompt (or the raw
+    description) when Qwen is offline, errors, or returns nothing."""
+    import clip_trim
+
+    fallback = (previous_prompt or "").strip() or (raw_description or "").strip()
+    try:
+        resp = http_json_post(
+            _base(base_url) + "/v1/chat/completions",
+            {
+                "messages": [
+                    {"role": "system", "content": REFINE_SYSTEM},
+                    {"role": "user", "content": build_refine_message(
+                        raw_description, previous_prompt, qa_scores, user_note)},
+                ],
+                "temperature": 0.45,
+                "max_tokens": 512,
+                "stream": False,
+                # Qwen4 (--jinja) otherwise spends the budget on <think>.
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+            timeout=timeout,
+        )
+        text = resp["choices"][0]["message"]["content"] or ""
+        # drop any stray reasoning block and take the first non-empty line
+        text = re_sub_think(text)
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        text = lines[0] if lines else ""
+        text = text.strip().strip('"').strip("`").strip()
+        if text:
+            text = clip_trim.strip_style_boilerplate(text) or text
+        return text or fallback
+    except Exception:  # noqa: BLE001 - refinement is best-effort
+        return fallback
+
+
+def re_sub_think(text: str) -> str:
+    import re
+    return re.sub(r"<think>.*?</think>", "", str(text or ""), flags=re.S | re.I)

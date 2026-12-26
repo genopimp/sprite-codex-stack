@@ -29,6 +29,7 @@ import manifest_builder
 import parser as desc_parser
 import prompts
 import qa
+import lineage
 
 HARNESS_DIR = Path(__file__).resolve().parent
 RUNS_DIR = HARNESS_DIR / "runs"
@@ -513,7 +514,7 @@ class RunManager:
             self.cancel_requested = False
             self.stopped_llama = False
             self._parallel = None
-            rid = datetime.now().strftime("%Y%m%d_%H%M%S")
+            rid = self._new_run_id()
             run_dir = self.runs_dir / rid
             run_dir.mkdir(parents=True, exist_ok=True)
             self._log.clear()
@@ -544,8 +545,10 @@ class RunManager:
                 "last_sprite": None,
                 "sprite_pips": [],
                 "parallel_qa": False,
+                "mode": "batch",
             }
             self._scores = []
+            self._refine_entries = None
             self.log(f"run {rid} started from {source}")
             self.log(f"LLM: {LLM_LABELS.get(llm_target, llm_target)} at {llm_url}"
                      + (" (Alienware llama-server will not be restarted)"
@@ -553,6 +556,95 @@ class RunManager:
             self._persist_state()
             self.thread = threading.Thread(target=self._pipeline,
                                            args=(str(source), run_dir), daemon=True)
+            self.thread.start()
+            return rid
+
+    def _new_run_id(self) -> str:
+        base = datetime.now().strftime("%Y%m%d_%H%M%S")
+        rid, n = base, 1
+        while (self.runs_dir / rid).exists():
+            n += 1
+            rid = f"{base}_{n}"
+        return rid
+
+    def lineage_store(self):
+        return lineage.get_store(self.runs_dir)
+
+    def _record_lineage(self, rec: dict, entry: dict | None = None) -> None:
+        """Append one QA result to runs/pool.json (never raises)."""
+        try:
+            rid = self.state.get("run_id")
+            if rid and isinstance(rec, dict):
+                self.lineage_store().record_result(rid, rec, entry)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] lineage ingest skipped: {exc}", file=sys.stderr, flush=True)
+
+    def start_refinement(self, sprite_ids=None, variants: int = 2, size=(64, 64),
+                         llm_target: str = DEFAULT_LLM_TARGET,
+                         llm_url: str | None = None) -> str:
+        """Start a refinement loop over sprites marked 'loop' in pool.json
+        (or the explicit sprite_ids, minus final/dropped ones).
+
+        Raises ValueError when nothing is selected, RuntimeError when busy."""
+        llm_target, llm_url = resolve_llm(llm_target, llm_url)
+        if sprite_ids is not None:
+            if isinstance(sprite_ids, str):
+                sprite_ids = [sprite_ids]
+            sprite_ids = [str(x) for x in sprite_ids if str(x).strip()]
+        with self.lock:
+            if self.thread and self.thread.is_alive():
+                raise RuntimeError("a run is already in progress")
+            entries = self.lineage_store().loop_candidates(sprite_ids or None)
+            if not entries:
+                raise ValueError("no sprites are marked for the refinement loop")
+            self.cancel_requested = False
+            self.stopped_llama = False
+            self._parallel = None
+            rid = self._new_run_id()
+            run_dir = self.runs_dir / rid
+            run_dir.mkdir(parents=True, exist_ok=True)
+            self._log.clear()
+            self.proc = None
+            self._refine_entries = entries
+            ids = [e["id"] for e in entries]
+            self.state = {
+                "run_id": rid,
+                "stage": "preparing_prompts",
+                "source": "pool:refinement",
+                "mode": "refine",
+                "loop_count": len(entries),
+                "loop_ids": ids,
+                "variants": int(variants),
+                "size": [int(size[0]), int(size[1])],
+                "rewrite": True,
+                "llm_target": llm_target,
+                "llm_url": llm_url,
+                "created": datetime.now().isoformat(timespec="seconds"),
+                "render_done": 0, "render_total": 0,
+                "qa_done": 0, "qa_total": 0,
+                "error": None,
+                "prep_done": 0, "prep_total": 0,
+                "current_item": None,
+                "started_at": time.time(),
+                "stage_started_at": time.time(),
+                "finished_at": None,
+                "items_per_min": None,
+                "eta_seconds": None,
+                "avg_score": None, "best_score": None,
+                "scored_count": 0,
+                "last_sprite": None,
+                "sprite_pips": [],
+                "parallel_qa": False,
+            }
+            self._scores = []
+            self.log(f"refinement loop {rid} started for {len(entries)} sprite(s): "
+                     + ", ".join(f"{e['id']} (Gen {e['generation']})" for e in entries))
+            self.log(f"LLM: {LLM_LABELS.get(llm_target, llm_target)} at {llm_url}"
+                     + (" (Alienware llama-server will not be restarted)"
+                        if is_remote_llm(llm_target, llm_url) else ""))
+            self._persist_state()
+            self.thread = threading.Thread(target=self._pipeline,
+                                           args=("pool:refinement", run_dir), daemon=True)
             self.thread.start()
             return rid
 
@@ -617,6 +709,7 @@ class RunManager:
                 return
             self.set_stage("done")
             self.log("run complete")
+            self._finish_refinement_loop()
             self._persist_state()
         except Exception as exc:  # noqa: BLE001
             self.state["stage"] = "failed"
@@ -636,6 +729,20 @@ class RunManager:
             except Exception:  # noqa: BLE001
                 pass
             self._persist_state()
+
+    def _finish_refinement_loop(self) -> None:
+        """Refinement run finished: backfill pool, then move the looped
+        sprites back to 'unreviewed' so they show 'Gen N - Ready to review'."""
+        if self.state.get("mode") != "refine":
+            return
+        try:
+            store = self.lineage_store()
+            store.backfill()
+            store.finish_loop(self.state.get("loop_ids") or [], self.state.get("run_id"))
+            self.log("refinement loop finished; sprites are ready to review "
+                     "(Loop again, Final, or Drop)")
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"WARNING: could not update pool after refinement: {exc}")
 
     def _finish_cancelled(self) -> None:
         self.state["stage"] = "cancelled"
@@ -659,6 +766,8 @@ class RunManager:
         return self.state.get("llm_url") or LLM_TARGETS[DEFAULT_LLM_TARGET]
 
     def _prepare(self, source: str, run_dir: Path) -> list:
+        if self.state.get("mode") == "refine":
+            return self._prepare_refinement(run_dir)
         self.set_stage("preparing_prompts")
         raw = desc_parser.parse_file(source)
         if not raw:
@@ -714,6 +823,80 @@ class RunManager:
         self._persist_state()
         self.log(f"manifest ready: {len(manifest['items'])} items x "
                  f"{self.state['variants']} variants")
+        return entries
+
+    def _prepare_refinement(self, run_dir: Path) -> list:
+        """Refine mode: ask the selected LLM to improve each looped sprite's
+        previous SDXL prompt using its QA scores/notes + optional user note."""
+        self.set_stage("preparing_prompts")
+        entries = [dict(e) for e in (self._refine_entries or [])]
+        if not entries:
+            raise ValueError("no sprites are marked for the refinement loop")
+        self.state["prep_total"] = len(entries)
+        self.state["prep_done"] = 0
+        self._init_pips(entries)
+        self._persist_state()
+
+        llm_url = self._llm_url()
+        llm_name = LLM_LABELS.get(self.state.get("llm_target"), llm_url)
+        up = prompts.llama_is_up(base_url=llm_url)
+        if up:
+            self.log(f"refining prompts from QA feedback with Qwen on {llm_name} ({llm_url})")
+        else:
+            self.log(f"Qwen on {llm_name} ({llm_url}) not up; keeping previous prompts")
+
+        for n, e in enumerate(entries, 1):
+            if self.cancel_requested:
+                break
+            self.state["current_item"] = e["id"]
+            self._set_entry_pips(e["id"], "active", only_if=("queued",))
+            self._persist_state()
+            prev = e.get("previous_prompt") or e.get("sdxl_prompt") or ""
+            gen = e.get("generation")
+            if up:
+                refined = prompts.refine_prompt(
+                    e.get("description") or "", prev, e.get("previous_qa") or {},
+                    user_note=e.get("user_note") or "", base_url=llm_url)
+                refined = clip_trim.strip_style_boilerplate(refined) if refined else ""
+                if refined and refined.strip() != prev.strip():
+                    e["sdxl_prompt"] = refined
+                    e["refinement_note"] = "refined from QA feedback"
+                    self.log(f"  {e['id']} (Gen {gen}): refined from QA feedback")
+                elif refined:
+                    e["sdxl_prompt"] = refined
+                    e["refinement_note"] = "refined from QA feedback (unchanged)"
+                    self.log(f"  {e['id']} (Gen {gen}): refined from QA feedback (unchanged)")
+                else:
+                    e["sdxl_prompt"] = prev
+                    e["refinement_note"] = "refinement failed; kept previous prompt"
+                    self.log(f"  {e['id']} (Gen {gen}): refinement failed, keeping previous prompt")
+            else:
+                e["sdxl_prompt"] = prev
+                e["refinement_note"] = "LLM offline; kept previous prompt"
+            e["sdxl_prompt"] = clip_trim.trim_prompt(e["sdxl_prompt"])
+            self._set_entry_pips(e["id"], "queued", only_if=("active",))
+            self.state["prep_done"] = n
+            self._update_rate(n, len(entries))
+            self._persist_state()
+        self.state["current_item"] = None
+        write_json_atomic(run_dir / "entries.json", entries)
+
+        # New seeds per generation so an unchanged prompt still yields a new take.
+        gen_offset = max(int(e.get("generation") or 2) for e in entries) - 1
+        manifest = manifest_builder.build_manifest(
+            entries,
+            size=tuple(self.state["size"]),
+            variants=self.state["variants"],
+            base_seed=manifest_builder.DEFAULT_BASE_SEED + 1000 * gen_offset,
+        )
+        manifest_path = run_dir / "manifest.json"
+        manifest_builder.write_manifest(manifest, manifest_path)
+        self.state["manifest"] = str(manifest_path)
+        self.state["render_total"] = len(entries) * self.state["variants"]
+        self.state["qa_total"] = self.state["render_total"]
+        self._persist_state()
+        self.log(f"manifest ready: {len(manifest['items'])} items x "
+                 f"{self.state['variants']} variants (refinement)")
         return entries
 
     def _stop_llama_stage(self) -> None:
@@ -875,6 +1058,7 @@ class RunManager:
             else:
                 qp["status"] = "rendered" if prev_status in ("rendered", "active", "scored") and snapped_exists else (prev_status if prev_status != "active" else "queued")
             results.append(rec)
+            self._record_lineage(rec, e)
             self.state["qa_done"] = n
             self._update_rate(n, len(jobs))
             write_json_atomic(results_path, results)
@@ -898,6 +1082,13 @@ class RunManager:
                              if banded.exists() else None),
             "scores": None, "error": None,
         }
+        if e.get("generation") is not None:
+            rec["generation"] = e.get("generation")
+            rec["parent_gen"] = e.get("parent_gen")
+            rec["parent_run_id"] = e.get("parent_run_id")
+            rec["parent_variant"] = e.get("parent_variant")
+            rec["refinement_note"] = e.get("refinement_note")
+            rec["user_note"] = e.get("user_note") or None
         snapped_exists = snapped.exists()
         if not snapped_exists:
             rec["error"] = "snapped PNG missing (render skipped or failed)"
@@ -1026,6 +1217,7 @@ class RunManager:
             with self._qa_lock:
                 par["results"].append(rec)
                 par["done_keys"].add((iid, k))
+                self._record_lineage(rec, e)
                 self._sort_results(par["results"])
                 n = len(par["results"])
                 if rec["scores"] is not None:
@@ -1126,6 +1318,7 @@ class RunManager:
                 self._sort_results(results)
                 par["results"] = results
                 snapshot = list(results)
+            self._record_lineage(rec, e)
             if rec["scores"] is not None:
                 self._record_score(pid, rec["scores"])
                 self.log(f"QA [{len(results)}/{len(jobs)}] {iid}_v{k}: "

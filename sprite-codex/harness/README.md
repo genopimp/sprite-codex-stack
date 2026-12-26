@@ -146,6 +146,33 @@ at overall >= 6.0 (or the model's own `pass_flag` when present), plus a
 stripped, values clamped to 1-10); a failed QA call is recorded per sprite
 without aborting the run.
 
+## Refinement loop, pool curation & lineage
+
+Every scored sprite (run_id + variant) is recorded in harness/runs/pool.json
+(written with the Windows-safe atomic writer). Past runs are backfilled when
+the pool is read, so earlier batches show up as Gen 1.
+
+Each sprite card has Loop, Final and Drop buttons (click again to clear back
+to unreviewed). Loop remembers the exact variant card you clicked and shows
+an optional guidance note. Filter tabs: Active, In Loop, Final, Dropped, All.
+Current Run shows the selected run's cards; Full Pool shows one card per
+sprite across all runs.
+
+Run Refinement Loop (N) re-runs only sprites marked In Loop (Final and
+Dropped are excluded) on the selected LLM. Qwen rewrites each previous SDXL
+prompt using the QA sub-scores, QA notes and your optional note (thinking
+off). The same render + QA pipeline runs, including parallel Monolith QA.
+New results are stored as Gen N+1 linked to the parent variant, with a score
+delta. When the loop finishes, looped sprites return to unreviewed and show
+"Gen N - Ready to review". The Lineage (N) strip on each card shows
+Gen 1 -> Gen 2 -> ... with thumbnails, scores, deltas, prompts and QA notes.
+
+- GET /api/pool - pool sprites, statuses, generations, counts
+- GET /api/lineage/<sprite_id> - ordered generation chain
+- POST /api/curation - {id, status, run_id?, variant?, user_note?}
+- POST /api/refine - {sprite_ids?, variants?, size?, llm_target?, llm_url?};
+  400 when no sprite is in the loop, 409 when a run is active
+
 ## API
 
 - `GET /api/health` - liveness + active-run flag

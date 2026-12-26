@@ -196,6 +196,50 @@
   .lg .mt { grid-column: 2; grid-row: 2; font-size: 9.5px; color: #7c8db5; letter-spacing: 1px; text-transform: uppercase; }
   .lg b { grid-column: 3; grid-row: span 2; font-size: 12px; font-variant-numeric: tabular-nums; color: #67e8f9; font-weight: 700; text-align: right; white-space: nowrap; }
   .lg:hover { background: rgba(255,255,255,.05); border-color: #4ecdc4; }
+  /* ---- pool curation + lineage ---- */
+  .poolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 8px 10px;
+    background: #15151e; border: 1px solid var(--line); border-radius: 8px; }
+  .pooltabs, .viewtoggle { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .pooltab, .viewbtn { padding: 4px 10px; font-size: 12px; border-radius: 20px; }
+  .pooltab.on, .viewbtn.on { background: #26243d; border-color: var(--accent); color: #fff; }
+  .pooltab .n { color: var(--dim); margin-left: 3px; font-variant-numeric: tabular-nums; }
+  .pooltab.on .n { color: #cfc9ff; }
+  #btnrefine { margin-left: auto; background: linear-gradient(90deg, #0e7490, #7c6cff); border-color: #22d3ee; color: #fff; font-weight: 600; }
+  #btnrefine:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
+  .badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
+  .badge { font-size: 10px; letter-spacing: .6px; font-weight: 700; padding: 1px 7px; border-radius: 20px; border: 1px solid var(--line); color: var(--dim); background: #14141c; }
+  .badge.gen { color: #c4b5fd; border-color: #6d5bd0; }
+  .badge.delta.up { color: var(--ok); border-color: #2c5539; }
+  .badge.delta.down { color: var(--bad); border-color: #6b2f38; }
+  .badge.delta.flat { color: var(--dim); }
+  .badge.loop { color: #67e8f9; border-color: #0e7490; background: #0c2a33; }
+  .badge.final { color: #fcd34d; border-color: #a16207; background: #2e2610; }
+  .badge.dropped { color: #f0a0a8; border-color: #6b2f38; background: #2a171b; }
+  .badge.review { color: #a7f3d0; border-color: #2c5539; background: #14281c; }
+  .card.st-loop { border-color: #0e7490; box-shadow: 0 0 0 1px rgba(34,211,238,.25); }
+  .card.st-final { border-color: #a16207; box-shadow: 0 0 0 1px rgba(252,211,77,.22); }
+  .card.st-dropped { opacity: .72; }
+  .curate { display: flex; gap: 6px; margin-top: 8px; }
+  .curate button { flex: 1; padding: 4px 6px; font-size: 12px; font-weight: 600; }
+  .curate .b-loop.on { background: #0c2a33; border-color: #22d3ee; color: #67e8f9; }
+  .curate .b-final.on { background: #2e2610; border-color: #fcd34d; color: #fcd34d; }
+  .curate .b-drop.on { background: #2a171b; border-color: #e05c6a; color: #f0a0a8; }
+  .loopnote { width: 100%; margin-top: 6px; padding: 5px 8px; font-size: 11.5px; background: #101018; color: var(--text);
+    border: 1px solid #0e7490; border-radius: 6px; }
+  .lineage { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; }
+  .lineage summary { cursor: pointer; font-size: 11.5px; color: var(--accent2); user-select: none; }
+  .filmstrip { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 4px; align-items: stretch; }
+  .gencol { display: flex; gap: 6px; }
+  .genarrow { color: #5a5a74; font-size: 16px; flex: none; align-self: center; }
+  .gencard { width: 96px; flex: none; background: #14141c; border: 1px solid var(--line); border-radius: 7px; padding: 5px; font-size: 10.5px; }
+  .gencard.sel { border-color: var(--accent2); box-shadow: 0 0 8px rgba(78,205,196,.35); }
+  .gencard img { width: 100%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; image-rendering: crisp-edges;
+    background: #26262f; border-radius: 4px; display: block; margin-top: 3px; }
+  .gencard .gh { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; gap: 3px; }
+  .gencard .gs { font-weight: 700; color: var(--accent2); }
+  .gencard .gp { color: var(--dim); margin-top: 3px; max-height: 3.9em; overflow: hidden; }
+  .gencard .gn { color: #b8b8cc; font-style: italic; margin-top: 3px; max-height: 5.2em; overflow: hidden; }
+  .gencard .gv { color: var(--dim); }
   @media (max-width: 480px) { .pipebody { flex-direction: column-reverse; } }
 </style>
 </head>
@@ -316,6 +360,20 @@
         <input type="number" id="minscore" min="0" max="10" step="0.5" value="0" style="width:64px">
         <button class="small" id="btntoggle">Banded</button>
       </div>
+      <div class="poolbar" id="poolbar">
+        <div class="viewtoggle" id="viewtoggle" role="tablist" aria-label="Sprite view">
+          <button type="button" class="viewbtn on" data-view="run" id="viewrun">Current Run</button>
+          <button type="button" class="viewbtn" data-view="pool" id="viewpool">Full Pool</button>
+        </div>
+        <div class="pooltabs" id="pooltabs" role="tablist" aria-label="Pool filter">
+          <button type="button" class="pooltab on" data-filter="active">Active</button>
+          <button type="button" class="pooltab" data-filter="loop">In Loop <span class="n" id="cntloop">(0)</span></button>
+          <button type="button" class="pooltab" data-filter="final">Final <span class="n" id="cntfinal">(0)</span></button>
+          <button type="button" class="pooltab" data-filter="dropped">Dropped <span class="n" id="cntdropped">(0)</span></button>
+          <button type="button" class="pooltab" data-filter="all">All <span class="n" id="cntall">(0)</span></button>
+        </div>
+        <button type="button" class="small" id="btnrefine" disabled title="Refine every sprite marked In Loop using its Qwen QA feedback">Run Refinement Loop (0)</button>
+      </div>
       <div id="cards"><div class="empty">No sprites yet. Start a run.</div></div>
     </div>
   </section>
@@ -344,6 +402,9 @@ const state = {
   search: "", minScore: 0, banded: false,
   poll: null, pipeStage: "idle", pipeState: {},
   llmTarget: "local", llmHealthSeq: 0, llmHealthTimer: null,
+  pool: {}, poolCounts: { active: 0, loop: 0, final: 0, dropped: 0, total: 0 },
+  poolFilter: "active", view: "run", openLineage: {}, cardsSig: "",
+  runActive: false, poolTimer: null,
 };
 const $ = id => document.getElementById(id);
 
@@ -773,6 +834,140 @@ function renderLog(lines) {
   if (el.textContent !== text) { el.textContent = text; el.scrollTop = el.scrollHeight; }
 }
 
+// ---------------------------------------------------------------- pool curation + lineage
+function poolSprite(id) { return state.pool[id] || null; }
+function genFor(sp, runId, variant) {
+  if (!sp) return null;
+  return (sp.generations || []).find(g => String(g.run_id) === String(runId) && Number(g.variant) === Number(variant)) || null;
+}
+function fmtDelta(d) {
+  if (typeof d !== "number") return "";
+  const v = Math.round(d * 10) / 10;
+  return (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(v).toFixed(1);
+}
+function deltaClass(d) { return d > 0.049 ? "up" : d < -0.049 ? "down" : "flat"; }
+function statusOf(id) { const sp = poolSprite(id); return (sp && sp.status) || "unreviewed"; }
+function passesPoolFilter(id) {
+  const st = statusOf(id);
+  const f = state.poolFilter;
+  if (f === "all") return true;
+  if (f === "active") return st !== "dropped";
+  return st === f;
+}
+function badgesHtml(sp, g, rec) {
+  const bits = [];
+  const gen = g ? g.gen : (sp && sp.latest_gen) || null;
+  if (gen) bits.push('<span class="badge gen">Gen ' + gen + "</span>");
+  const d = g ? g.score_delta : (sp ? sp.score_delta : null);
+  if (typeof d === "number") bits.push('<span class="badge delta ' + deltaClass(d) + '" title="Score change vs parent generation">' + fmtDelta(d) + "</span>");
+  const st = sp ? sp.status : "unreviewed";
+  if (st === "loop") bits.push('<span class="badge loop">IN LOOP</span>');
+  else if (st === "final") bits.push('<span class="badge final">FINAL</span>');
+  else if (st === "dropped") bits.push('<span class="badge dropped">DROPPED</span>');
+  if (sp && sp.ready_to_review) bits.push('<span class="badge review">Gen ' + (sp.latest_gen || gen || "") + " &middot; Ready to review</span>");
+  const sel = sp && sp.selected_variant;
+  if (sel && rec && String(sel.run_id) === String(rec.run_id) && Number(sel.variant) === Number(rec.variant) && (st === "loop" || st === "final"))
+    bits.push('<span class="badge" title="This variant was picked">picked</span>');
+  return bits.length ? '<div class="badges">' + bits.join("") + "</div>" : "";
+}
+function curateHtml(id, runId, variant) {
+  const st = statusOf(id);
+  const sp = poolSprite(id);
+  const attrs = ' data-id="' + esc(id) + '" data-run="' + esc(runId || "") + '" data-variant="' + esc(variant == null ? 0 : variant) + '"';
+  let h = '<div class="curate">' +
+    '<button type="button" class="b-loop' + (st === "loop" ? " on" : "") + '"' + attrs + ' data-status="loop" title="Include in the next refinement loop">Loop</button>' +
+    '<button type="button" class="b-final' + (st === "final" ? " on" : "") + '"' + attrs + ' data-status="final" title="Mark as final (locked, excluded from loops)">Final</button>' +
+    '<button type="button" class="b-drop' + (st === "dropped" ? " on" : "") + '"' + attrs + ' data-status="dropped" title="Drop from the active pool (recoverable under Dropped)">Drop</button>' +
+    "</div>";
+  if (st === "loop") {
+    h += '<input type="text" class="loopnote" data-id="' + esc(id) + '" value="' + esc((sp && sp.user_note) || "") +
+      '" placeholder="Optional guidance for next loop (Qwen QA feedback is auto-included)">';
+  }
+  return h;
+}
+function lineageHtml(id, currentRun, currentVariant) {
+  const sp = poolSprite(id);
+  if (!sp || !(sp.generations || []).length) return "";
+  const gens = sp.generations.slice().sort((a, b) => (a.gen - b.gen) || String(a.run_id).localeCompare(String(b.run_id)) || (a.variant - b.variant));
+  const groups = [];
+  gens.forEach(g => {
+    const last = groups[groups.length - 1];
+    if (last && last.gen === g.gen) last.items.push(g); else groups.push({ gen: g.gen, items: [g] });
+  });
+  const sel = sp.selected_variant;
+  const cols = groups.map(gr => '<div class="gencol">' + gr.items.map(g => {
+    const sc = g.scores && typeof g.scores.overall === "number" ? g.scores.overall.toFixed(1) : "\u2014";
+    const isSel = sel && String(sel.run_id) === String(g.run_id) && Number(sel.variant) === Number(g.variant);
+    const isCur = currentRun && String(g.run_id) === String(currentRun) && Number(g.variant) === Number(currentVariant);
+    const img = (state.banded && g.banded_image) ? g.banded_image : g.image;
+    const notes = g.scores && g.scores.notes ? g.scores.notes : (g.error || "");
+    return '<div class="gencard' + (isSel || isCur ? " sel" : "") + '" title="' + esc(g.run_id + " v" + g.variant) + '">' +
+      '<div class="gh"><span>Gen ' + g.gen + ' <span class="gv">v' + g.variant + '</span></span><span class="gs">' + sc + "</span></div>" +
+      (typeof g.score_delta === "number" ? '<div><span class="badge delta ' + deltaClass(g.score_delta) + '">' + fmtDelta(g.score_delta) + "</span></div>" : "") +
+      (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(id) + " gen " + g.gen + '">' : "") +
+      '<div class="gp" title="' + esc(g.sdxl_prompt || "") + '">' + esc(g.sdxl_prompt || "") + "</div>" +
+      (notes ? '<div class="gn" title="' + esc(notes) + '">' + esc(notes) + "</div>" : "") +
+      "</div>";
+  }).join("") + "</div>");
+  const open = state.openLineage[id] ? " open" : "";
+  return '<details class="lineage" data-id="' + esc(id) + '"' + (state.openLineage[id] === undefined ? (groups.length > 1 ? " open" : "") : open) + "><summary>Lineage (" + groups.length + ")</summary>" +
+    '<div class="filmstrip">' + cols.join('<span class="genarrow">&rarr;</span>') + "</div></details>";
+}
+function renderPoolBar() {
+  const c = state.poolCounts || {};
+  $("cntloop").textContent = "(" + (c.loop || 0) + ")";
+  $("cntfinal").textContent = "(" + (c.final || 0) + ")";
+  $("cntdropped").textContent = "(" + (c.dropped || 0) + ")";
+  $("cntall").textContent = "(" + (c.total || 0) + ")";
+  const b = $("btnrefine");
+  const n = c.loop || 0;
+  b.textContent = "Run Refinement Loop (" + n + ")";
+  b.disabled = n === 0 || state.runActive;
+  b.title = state.runActive ? "A run is active; wait for it to finish" : "Refine every sprite marked In Loop using its Qwen QA feedback";
+  document.querySelectorAll(".pooltab").forEach(t => t.classList.toggle("on", t.dataset.filter === state.poolFilter));
+  document.querySelectorAll(".viewbtn").forEach(t => t.classList.toggle("on", t.dataset.view === state.view));
+}
+async function refreshPool(force) {
+  try {
+    const data = await api("/api/pool");
+    const map = {};
+    (data.sprites || []).forEach(sp => { map[sp.id] = sp; });
+    state.pool = map;
+    state.poolCounts = data.counts || state.poolCounts;
+    renderPoolBar();
+    renderCards(!!force);
+  } catch (e) { /* pool not available yet */ }
+}
+function editingNote() {
+  const a = document.activeElement;
+  return !!(a && a.classList && a.classList.contains("loopnote"));
+}
+function scoreBars(s) {
+  return ["accuracy", "render_quality", "anchor_ease", "style_cohesion"].map(k =>
+    '<div class="bar"><span class="lbl">' + SCORE_LABELS[k] + '</span>' +
+    '<span class="track"><span class="fill" style="width:' + ((s[k] || 0) * 10) + '%"></span></span>' +
+    '<span class="val">' + (s[k] == null ? "-" : s[k]) + "</span></div>").join("");
+}
+function cardHtml(rec, rank, sp) {
+  const s = rec.scores;
+  const imgSrc = (state.banded && rec.banded_image) ? rec.banded_image : rec.image;
+  const g = genFor(sp, rec.run_id, rec.variant);
+  let h = '<div class="top"><span class="rank">' + (rank ? "#" + rank : esc(rec.run_id || "")) + '</span>' +
+    '<span class="overall">' + (s ? s.overall.toFixed(1) : "\u2014") + "</span></div>" +
+    '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || rec.id) + "</div>" +
+    '<div class="cat">' + esc(rec.category) + " &middot; v" + rec.variant +
+    (s ? ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' + (s.pass_flag ? "PASS" : "FAIL") + "</span>" : "") +
+    (state.view === "pool" && rec.run_id ? " &middot; " + esc(rec.run_id) : "") + "</div>" +
+    badgesHtml(sp, g, rec) +
+    (imgSrc ? '<img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(rec.id) + '">' : "");
+  if (s) h += '<div class="bars">' + scoreBars(s) + "</div>" +
+    (s.notes ? '<div class="notes">&ldquo;' + esc(s.notes) + "&rdquo;</div>" : "");
+  else h += '<div class="err">' + esc(rec.error || "not scored") + "</div>";
+  h += curateHtml(rec.id, rec.run_id, rec.variant);
+  h += lineageHtml(rec.id, rec.run_id, rec.variant);
+  return h;
+}
+
 // ---------------------------------------------------------------- leaderboard
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g,
@@ -783,45 +978,49 @@ function scoreOf(rec, key) {
   if (!s) return -1;
   return typeof s[key] === "number" ? s[key] : -1;
 }
-function renderCards() {
+function renderCards(force) {
   const wrap = $("cards");
-  let list = state.results.filter(r => r.scores);
+  if (!force && editingNote()) return; // don't clobber a note being typed
   const q = state.search.trim().toLowerCase();
-  if (q) {
-    list = list.filter(r =>
-      (r.name + " " + r.id + " " + r.category + " " + (r.description || "")).toLowerCase().includes(q));
+  let items = [];
+  if (state.view === "pool") {
+    Object.values(state.pool).forEach(sp => {
+      const g = sp.selected || sp.latest || (sp.generations || [])[0];
+      if (!g) return;
+      items.push({ rec: Object.assign({}, g, { id: sp.id, name: sp.name, category: sp.category, description: sp.description }), sp });
+    });
+  } else {
+    state.results.filter(r => r.scores).forEach(r => items.push({ rec: r, sp: poolSprite(r.id) }));
   }
-  list = list.filter(r => scoreOf(r, state.sortBy) >= state.minScore - 1e-9);
-  list.sort((a, b) => scoreOf(b, state.sortBy) - scoreOf(a, state.sortBy));
-  if (!list.length) {
-    const failed = state.results.filter(r => !r.scores).length;
+  if (q) {
+    items = items.filter(({ rec }) =>
+      ((rec.name || "") + " " + rec.id + " " + (rec.category || "") + " " + (rec.description || "")).toLowerCase().includes(q));
+  }
+  items = items.filter(({ rec }) => !rec.scores ? state.minScore <= 0 : scoreOf(rec, state.sortBy) >= state.minScore - 1e-9);
+  items = items.filter(({ rec }) => passesPoolFilter(rec.id));
+  items.sort((a, b) => scoreOf(b.rec, state.sortBy) - scoreOf(a.rec, state.sortBy));
+  const sig = JSON.stringify([state.view, state.poolFilter, q, state.sortBy, state.minScore, state.banded,
+    items.map(x => [x.rec.id, x.rec.run_id, x.rec.variant, x.rec.scores && x.rec.scores.overall]),
+    items.map(x => x.sp ? [x.sp.status, x.sp.user_note, x.sp.selected_variant, (x.sp.generations || []).length, x.sp.ready_to_review] : null),
+    state.results.length]);
+  if (!force && sig === state.cardsSig && wrap.querySelector(".card")) return;
+  state.cardsSig = sig;
+  if (!items.length) {
+    const failed = state.view === "run" ? state.results.filter(r => !r.scores).length : 0;
+    const anyPool = Object.keys(state.pool).length > 0;
     wrap.innerHTML = '<div class="empty">' +
-      (state.results.length
+      ((state.results.length || anyPool)
         ? "No sprites match the filter." + (failed ? " (" + failed + " errored)" : "")
         : "No sprites yet. Start a run.") + "</div>";
     return;
   }
   wrap.innerHTML = "";
-  list.forEach((rec, i) => {
-    const s = rec.scores;
-    const imgSrc = (state.banded && rec.banded_image) ? rec.banded_image : rec.image;
+  items.forEach(({ rec, sp }, i) => {
     const card = document.createElement("div");
-    card.className = "card";
-    const bars = ["accuracy", "render_quality", "anchor_ease", "style_cohesion"].map(k =>
-      '<div class="bar"><span class="lbl">' + SCORE_LABELS[k] + '</span>' +
-      '<span class="track"><span class="fill" style="width:' + (s[k] * 10) + '%"></span></span>' +
-      '<span class="val">' + s[k] + "</span></div>").join("");
-    card.innerHTML =
-      '<div class="top"><span class="rank">#' + (i + 1) + '</span>' +
-      '<span class="overall">' + s.overall.toFixed(1) + "</span></div>" +
-      '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || rec.id) + "</div>" +
-      '<div class="cat">' + esc(rec.category) + " &middot; v" + rec.variant +
-      ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' +
-      (s.pass_flag ? "PASS" : "FAIL") + "</span></div>" +
-      (imgSrc ? '<img class="preview" loading="lazy" src="' + esc(imgSrc) +
-        '" alt="' + esc(rec.id) + '">' : "") +
-      '<div class="bars">' + bars + "</div>" +
-      (s.notes ? '<div class="notes">&ldquo;' + esc(s.notes) + "&rdquo;</div>" : "");
+    const st = sp ? sp.status : "unreviewed";
+    card.className = "card st-" + st;
+    card.dataset.id = rec.id;
+    card.innerHTML = cardHtml(rec, state.view === "pool" ? 0 : i + 1, sp);
     wrap.appendChild(card);
   });
 }
@@ -836,8 +1035,11 @@ async function refreshRun(runId) {
     const st = data.state || {};
     renderPipeline(st.stage || "idle", st);
     renderLog(data.log_tail || []);
+    state.runActive = !!data.active;
+    renderPoolBar();
     renderCards();
     if (data.active) { startPolling(runId); } else { stopPolling(); }
+    refreshPool();
   } catch (e) {
     renderLog(["[poll error] " + e.message]);
   }
@@ -967,15 +1169,80 @@ $("btntoggle").addEventListener("click", () => {
   renderCards();
 });
 
+// ---------------------------------------------------------------- curation actions
+async function curate(id, status, runId, variant) {
+  const cur = statusOf(id);
+  const next = cur === status ? "unreviewed" : status;
+  const body = { id, status: next };
+  if (runId) { body.run_id = runId; body.variant = Number(variant) || 0; }
+  try {
+    const data = await api("/api/curation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (data.sprite) state.pool[id] = data.sprite;
+    if (data.counts) state.poolCounts = data.counts;
+    renderPoolBar();
+    renderCards(true);
+  } catch (e) { toast("Curation failed: " + e.message); }
+}
+async function saveNote(input) {
+  const id = input.dataset.id;
+  const sp = poolSprite(id);
+  if (sp && (sp.user_note || "") === input.value) return;
+  try {
+    const data = await api("/api/curation", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, user_note: input.value }) });
+    if (data.sprite) state.pool[id] = data.sprite;
+    toast("Saved guidance for " + id, 2000);
+  } catch (e) { toast("Could not save note: " + e.message); }
+}
+$("cards").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-status]");
+  if (!b) return;
+  curate(b.dataset.id, b.dataset.status, b.dataset.run, b.dataset.variant);
+});
+$("cards").addEventListener("toggle", ev => {
+  const d = ev.target;
+  if (d && d.classList && d.classList.contains("lineage")) state.openLineage[d.dataset.id] = d.open;
+}, true);
+$("cards").addEventListener("focusout", ev => {
+  if (ev.target.classList && ev.target.classList.contains("loopnote")) saveNote(ev.target);
+});
+$("cards").addEventListener("keydown", ev => {
+  if (ev.key === "Enter" && ev.target.classList && ev.target.classList.contains("loopnote")) { ev.preventDefault(); ev.target.blur(); }
+});
+document.querySelectorAll(".pooltab").forEach(t => t.addEventListener("click", () => {
+  state.poolFilter = t.dataset.filter; renderPoolBar(); renderCards(true);
+}));
+document.querySelectorAll(".viewbtn").forEach(t => t.addEventListener("click", () => {
+  state.view = t.dataset.view; renderPoolBar(); renderCards(true);
+}));
+$("btnrefine").addEventListener("click", async () => {
+  try {
+    const body = {
+      variants: parseInt($("variants").value, 10) || 2,
+      size: $("size").value.trim() || "64x64",
+      llm_target: selectedLlmTarget(),
+    };
+    const data = await api("/api/refine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    toast("Refinement loop " + data.run_id + " started for " + (data.count == null ? "?" : data.count) + " sprite(s).");
+    state.view = "run";
+    await refreshRuns();
+    $("runsel").value = data.run_id;
+    refreshRun(data.run_id);
+    startPolling(data.run_id);
+  } catch (e) { toast("Refinement failed: " + e.message, 6000); }
+});
+
 // ---------------------------------------------------------------- boot
 (async function boot() {
   renderPipeline("idle", {});
   checkLlmHealth();
   state.llmHealthTimer = setInterval(checkLlmHealth, 20000);
+  await refreshPool();
+  state.poolTimer = setInterval(() => refreshPool(), 5000);
   await refreshRuns();
   if ($("runsel").options.length) refreshRun($("runsel").value);
   else setInterval(refreshRuns, 10000);
 })();
 </script>
 </body>
-</html>
+</html>

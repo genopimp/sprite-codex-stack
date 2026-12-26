@@ -15,6 +15,10 @@ Serves harness\\static\\index.html plus a small JSON API:
   POST /api/upload         -> multipart file OR raw body + X-Filename
   GET  /api/sources        -> quick-picks + repo source files + uploads
   GET  /media/<run>/<path> -> safe sprite PNGs from runs/<run>/output/...
+  GET  /api/pool           -> curation pool + lineage (backfills past runs)
+  GET  /api/lineage/<id>   -> ordered Gen 1 -> Gen 2 -> ... chain for a sprite
+  POST /api/curation       -> {id, status, run_id?, variant?, user_note?}
+  POST /api/refine         -> {sprite_ids?, variants?, size?, llm_target?, llm_url?}
 
 Path handling rejects ".." and absolute paths; nothing outside
 harness\\runs (images) or harness\\static (assets) is ever served.
@@ -37,6 +41,7 @@ if str(HARNESS_DIR) not in sys.path:
     sys.path.insert(0, str(HARNESS_DIR))
 
 import runner  # noqa: E402
+import lineage  # noqa: E402
 
 HOST = os.environ.get("HARNESS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("HARNESS_PORT", "8095"))
@@ -201,6 +206,10 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_run(parsed.path[len("/api/runs/"):])
                 if path == "/api/sources":
                     return self._api_sources()
+                if path == "/api/pool":
+                    return self._api_pool()
+                if path.startswith("/api/lineage/"):
+                    return self._api_lineage(path[len("/api/lineage/"):])
                 if path.startswith("/media/"):
                     return self._api_media(parsed.path[len("/media/"):])
                 if path.startswith("/static/"):
@@ -277,6 +286,81 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 "results": results,
             })
 
+        def _store(self):
+            return lineage.get_store(runs_dir)
+
+        def _api_pool(self):
+            pool = self._store().get_pool(backfill=True)
+            pool["run_active"] = bool(getattr(manager, "busy", lambda: False)())
+            self._send_json(pool)
+
+        def _api_lineage(self, sprite_id: str):
+            sprite_id = unquote(sprite_id).strip().strip("/")
+            if not sprite_id or "/" in sprite_id or ".." in sprite_id or chr(92) in sprite_id:
+                return self._send_error_json(400, "invalid sprite id")
+            data = self._store().get_lineage(sprite_id)
+            if data is None:
+                return self._send_error_json(404, f"unknown sprite '{sprite_id}'")
+            self._send_json(data)
+
+        def _api_curation(self):
+            body = _read_json_body(self)
+            sid = str(body.get("id") or "").strip()
+            if not sid:
+                return self._send_error_json(400, "sprite id is required")
+            status = body.get("status")
+            store = self._store()
+            try:
+                if status in (None, "") and "user_note" in body:
+                    store.backfill()
+                    sprite = store.set_note(sid, body.get("user_note") or "")
+                else:
+                    sprite = store.set_status(
+                        sid, status, run_id=body.get("run_id"),
+                        variant=body.get("variant"),
+                        user_note=body.get("user_note"))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            except KeyError:
+                return self._send_error_json(404, f"unknown sprite '{sid}'")
+            pool = store.get_pool(backfill=False)
+            self._send_json({"ok": True, "sprite": sprite, "counts": pool["counts"]})
+
+        def _api_refine(self):
+            if getattr(manager, "busy", lambda: False)():
+                return self._send_error_json(409, "a run is already active")
+            body = _read_json_body(self)
+            sprite_ids = body.get("sprite_ids")
+            if sprite_ids is not None and not isinstance(sprite_ids, list):
+                return self._send_error_json(400, "sprite_ids must be a list")
+            variants = _parse_variants(body.get("variants"), 2)
+            size = _parse_size(body.get("size"), (64, 64))
+            try:
+                llm_target, llm_url = runner.resolve_llm(
+                    body.get("llm_target", runner.DEFAULT_LLM_TARGET), body.get("llm_url"))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            start_ref = getattr(manager, "start_refinement", None)
+            if start_ref is None:
+                return self._send_error_json(501, "refinement not supported")
+            try:
+                run_id = start_ref(sprite_ids=sprite_ids, variants=variants, size=size,
+                                   llm_target=llm_target, llm_url=llm_url)
+            except RuntimeError as exc:
+                return self._send_error_json(409, str(exc))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            except Exception as exc:  # noqa: BLE001
+                return self._send_error_json(500, f"refine failed: {exc}")
+            count = None
+            try:
+                count = (getattr(manager, "state", {}) or {}).get("loop_count")
+            except Exception:  # noqa: BLE001
+                pass
+            self._send_json({"ok": True, "run_id": run_id, "count": count,
+                             "variants": variants, "size": list(size),
+                             "llm_target": llm_target, "llm_url": llm_url})
+
         def _api_sources(self):
             sources = []
             for name in QUICK_PICKS:
@@ -331,6 +415,10 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_cancel()
                 if path == "/api/upload":
                     return self._api_upload()
+                if path == "/api/curation":
+                    return self._api_curation()
+                if path == "/api/refine":
+                    return self._api_refine()
                 return self._send_error_json(404, "not found")
             except BrokenPipeError:
                 pass
