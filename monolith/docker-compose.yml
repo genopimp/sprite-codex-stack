@@ -1,0 +1,83 @@
+services:
+  llama-qwen4:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: llama-qwen4
+    restart: unless-stopped
+    shm_size: "1g"
+    labels:
+      net.unraid.docker.icon: "https://raw.githubusercontent.com/genopimp/sprite-codex-stack/main/assets/llama-qwen4-docker.png"
+      net.unraid.docker.webui: "http://192.168.53.51:8080/"
+    environment:
+      - TZ=America/New_York
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - /mnt/user/appdata/llama-cpp/models:/models:ro
+    networks:
+      br0_3:
+        ipv4_address: 192.168.53.51
+    command:
+      - -m
+      - /models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+      - --mmproj
+      - /models/Qwen4-35B-A3B/mmproj-F16.gguf
+      - --alias
+      - qwen4-35b-a3b
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -ngl
+      - "99"
+      - --cpu-moe
+      - --moe-cache-mib
+      - "1800"
+      - --moe-cache-cpu-share
+      - "0.00"
+      - --load-mode
+      - none
+      - -ot
+      - per_layer_token_embd=CPU
+      - -fa
+      - "on"
+      - -c
+      - "32768"
+      - -ctk
+      - q8_0
+      - -ctv
+      - q4_0
+      - -b
+      - "2048"
+      - -ub
+      - "1024"
+      - -np
+      - "1"
+      - -t
+      - "8"
+      - -tb
+      - "12"
+      - --jinja
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - "4"
+      - --temp
+      - "1.0"
+      - --top-p
+      - "0.95"
+      - --top-k
+      - "20"
+      - --min-p
+      - "0.0"
+
+networks:
+  br0_3:
+    name: br0.3
+    external: true

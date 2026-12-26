@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprite-Codex Harness</title>
+<style>
+  :root {
+    --bg: #121218; --panel: #1a1a24; --panel2: #20202e; --line: #2e2e40;
+    --text: #d8d8e4; --dim: #8a8aa0; --accent: #7c6cff; --accent2: #4ecdc4;
+    --ok: #5dd37a; --warn: #e8b34b; --bad: #e05c6a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+  }
+  header {
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: baseline; gap: 14px; background: var(--panel);
+  }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: 1px; }
+  header .sub { color: var(--dim); font-size: 12px; }
+  main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--dim); margin: 0 0 10px; }
+  label { display: block; font-size: 12px; color: var(--dim); margin: 10px 0 4px; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 7px 9px; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; font: inherit;
+  }
+  input[type=file] { width: 100%; color: var(--dim); font-size: 12px; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .quick { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 600; }
+  button.small { padding: 4px 9px; font-size: 12px; }
+  .btnrow { display: flex; gap: 10px; margin-top: 14px; }
+  .btnrow button { flex: 1; }
+  /* pipeline */
+  #pipeline { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 12px; }
+  .stage {
+    padding: 4px 10px; border-radius: 20px; font-size: 11px;
+    background: var(--panel2); color: var(--dim); border: 1px solid var(--line);
+  }
+  .stage.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .stage.done { background: #23402c; color: var(--ok); border-color: #2c5539; }
+  .stage.failed { background: #4a2229; color: var(--bad); border-color: #6b2f38; }
+  #progressbar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+  #progressfill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
+  #stagelabel { font-size: 13px; margin: 8px 0 4px; }
+  #logtail {
+    background: #0c0c12; border: 1px solid var(--line); border-radius: 6px;
+    font: 11.5px/1.5 Consolas, monospace; color: #a8e0b0; padding: 8px;
+    height: 180px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  /* leaderboard */
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .controls select, .controls input { width: auto; }
+  #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .card .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .card .name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .rank { color: var(--accent2); font-weight: 700; font-size: 12px; }
+  .card .cat { color: var(--dim); font-size: 11px; }
+  .preview {
+    width: 100%; aspect-ratio: 1; image-rendering: pixelated; image-rendering: crisp-edges;
+    background: repeating-conic-gradient(#26262f 0 25%, #1c1c24 0 50%) 0 0 / 20px 20px;
+    border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; object-fit: contain;
+  }
+  .overall { font-size: 20px; font-weight: 700; color: var(--accent2); }
+  .pass { color: var(--ok); font-size: 11px; } .fail { color: var(--bad); font-size: 11px; }
+  .bars { margin: 6px 0; }
+  .bar { display: flex; align-items: center; gap: 6px; font-size: 11px; margin: 3px 0; }
+  .bar .lbl { width: 92px; color: var(--dim); }
+  .bar .track { flex: 1; height: 6px; background: #14141c; border-radius: 3px; overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--accent); }
+  .bar .val { width: 22px; text-align: right; }
+  .notes { font-size: 11.5px; color: var(--dim); font-style: italic; margin-top: 6px; }
+  .err { color: var(--bad); font-size: 12px; }
+  .empty { color: var(--dim); padding: 30px; text-align: center; }
+  #toast {
+    position: fixed; bottom: 18px; right: 18px; background: var(--panel2);
+    border: 1px solid var(--accent); border-radius: 8px; padding: 10px 16px;
+    display: none; max-width: 420px; z-index: 5;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>SPRITE-CODEX HARNESS</h1>
+  <span class="sub">16-bit dark-surreal sprite QA &middot; http://127.0.0.1:8095</span>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <h2>Source</h2>
+      <label for="filepath">Local file path</label>
+      <input type="text" id="filepath" placeholder="C:\path\to\descriptions.json">
+      <label for="fileupload">or upload a file</label>
+      <input type="file" id="fileupload">
+      <div class="quick">
+        <button class="small quickpick" data-name="archetypes.json">archetypes.json</button>
+        <button class="small quickpick" data-name="tiers_test.json">tiers_test.json</button>
+      </div>
+      <div class="row">
+        <div>
+          <label for="variants">Variants (1-4)</label>
+          <select id="variants">
+            <option>1</option><option selected>2</option><option>3</option><option>4</option>
+          </select>
+        </div>
+        <div>
+          <label for="size">Size</label>
+          <input type="text" id="size" value="64x64">
+        </div>
+      </div>
+      <div class="btnrow">
+        <button class="primary" id="btnstart">Start Run</button>
+        <button class="danger" id="btncancel">Cancel Run</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>Pipeline</h2>
+      <div id="pipeline"></div>
+      <div id="stagelabel">Idle</div>
+      <div id="progressbar"><div id="progressfill"></div></div>
+      <div id="logtail"></div>
+    </div>
+  </section>
+  <section>
+    <div class="panel">
+      <div class="controls">
+        <h2 style="margin:0">Ranked Sprites</h2>
+        <span style="flex:1"></span>
+        <label for="runsel" style="margin:0">Run</label>
+        <select id="runsel" style="max-width:190px"></select>
+        <label for="sortby" style="margin:0">Sort</label>
+        <select id="sortby">
+          <option value="overall">Overall</option>
+          <option value="accuracy">Accuracy</option>
+          <option value="render_quality">Render Quality</option>
+          <option value="anchor_ease">Anchor Ease</option>
+          <option value="style_cohesion">Style Cohesion</option>
+        </select>
+        <input type="text" id="search" placeholder="search..." style="max-width:150px">
+        <label for="minscore" style="margin:0">Min</label>
+        <input type="number" id="minscore" min="0" max="10" step="0.5" value="0" style="width:64px">
+        <button class="small" id="btntoggle">Banded</button>
+      </div>
+      <div id="cards"><div class="empty">No sprites yet. Start a run.</div></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+"use strict";
+const STAGE_ORDER = ["idle","preparing_prompts","stopping_qwen","rendering",
+                     "starting_qwen","visual_qa","done"];
+const STAGE_LABELS = {
+  idle:"Idle", preparing_prompts:"Preparing Prompts", stopping_qwen:"Stopping Qwen",
+  rendering:"Rendering Sprites", starting_qwen:"Starting Qwen",
+  visual_qa:"Visual QA", done:"Done", failed:"Failed", cancelled:"Cancelled",
+};
+const SCORE_LABELS = {
+  overall:"Overall", accuracy:"Accuracy", render_quality:"Render Quality",
+  anchor_ease:"Anchor Ease", style_cohesion:"Style Cohesion",
+};
+const state = {
+  runId: null, results: [], sortBy: "overall",
+  search: "", minScore: 0, banded: false,
+  poll: null,
+};
+const $ = id => document.getElementById(id);
+
+function toast(msg, ms = 4000) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), ms);
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* no JSON body */ }
+  if (!r.ok) {
+    const err = new Error((data && data.error) || ("HTTP " + r.status));
+    err.status = r.status; err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------- pipeline UI
+function renderPipeline(stage, st) {
+  const wrap = $("pipeline");
+  wrap.innerHTML = "";
+  const idx = STAGE_ORDER.indexOf(stage);
+  const terminalBad = (stage === "failed" || stage === "cancelled");
+  STAGE_ORDER.forEach((s, i) => {
+    const el = document.createElement("span");
+    el.className = "stage";
+    if (s === stage) el.className += terminalBad ? " failed" : " active";
+    else if (idx >= 0 && i < idx) el.className += " done";
+    el.textContent = STAGE_LABELS[s] || s;
+    wrap.appendChild(el);
+  });
+  if (terminalBad) {
+    const el = document.createElement("span");
+    el.className = "stage failed";
+    el.textContent = STAGE_LABELS[stage] || stage;
+    wrap.appendChild(el);
+  }
+  let label = STAGE_LABELS[stage] || stage || "Idle";
+  let frac = 0;
+  if (stage === "rendering") {
+    label = "Rendering Sprites (" + (st.render_done||0) + "/" + (st.render_total||0) + ")";
+    frac = st.render_total ? (st.render_done||0) / st.render_total : 0;
+  } else if (stage === "visual_qa") {
+    label = "Visual QA (" + (st.qa_done||0) + "/" + (st.qa_total||0) + ")";
+    frac = st.qa_total ? (st.qa_done||0) / st.qa_total : 0;
+  } else if (stage === "done") { frac = 1; }
+  else if (stage === "preparing_prompts") frac = 0.05;
+  else if (stage === "stopping_qwen") frac = 0.15;
+  else if (stage === "starting_qwen") frac = (st.render_total && st.render_done >= st.render_total) ? 0.7 : 0.6;
+  $("stagelabel").textContent = label + (st.error ? "  —  " + st.error : "");
+  $("progressfill").style.width = Math.round(frac * 100) + "%";
+}
+function renderLog(lines) {
+  const el = $("logtail");
+  const text = (lines || []).join("\n");
+  if (el.textContent !== text) { el.textContent = text; el.scrollTop = el.scrollHeight; }
+}
+
+// ---------------------------------------------------------------- leaderboard
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g,
+    c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function scoreOf(rec, key) {
+  const s = rec.scores;
+  if (!s) return -1;
+  return typeof s[key] === "number" ? s[key] : -1;
+}
+function renderCards() {
+  const wrap = $("cards");
+  let list = state.results.filter(r => r.scores);
+  const q = state.search.trim().toLowerCase();
+  if (q) {
+    list = list.filter(r =>
+      (r.name + " " + r.id + " " + r.category + " " + (r.description || "")).toLowerCase().includes(q));
+  }
+  list = list.filter(r => scoreOf(r, state.sortBy) >= state.minScore - 1e-9);
+  list.sort((a, b) => scoreOf(b, state.sortBy) - scoreOf(a, state.sortBy));
+  if (!list.length) {
+    const failed = state.results.filter(r => !r.scores).length;
+    wrap.innerHTML = '<div class="empty">' +
+      (state.results.length
+        ? "No sprites match the filter." + (failed ? " (" + failed + " errored)" : "")
+        : "No sprites yet. Start a run.") + "</div>";
+    return;
+  }
+  wrap.innerHTML = "";
+  list.forEach((rec, i) => {
+    const s = rec.scores;
+    const imgSrc = (state.banded && rec.banded_image) ? rec.banded_image : rec.image;
+    const card = document.createElement("div");
+    card.className = "card";
+    const bars = ["accuracy", "render_quality", "anchor_ease", "style_cohesion"].map(k =>
+      '<div class="bar"><span class="lbl">' + SCORE_LABELS[k] + '</span>' +
+      '<span class="track"><span class="fill" style="width:' + (s[k] * 10) + '%"></span></span>' +
+      '<span class="val">' + s[k] + "</span></div>").join("");
+    card.innerHTML =
+      '<div class="top"><span class="rank">#' + (i + 1) + '</span>' +
+      '<span class="overall">' + s.overall.toFixed(1) + "</span></div>" +
+      '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || rec.id) + "</div>" +
+      '<div class="cat">' + esc(rec.category) + " &middot; v" + rec.variant +
+      ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' +
+      (s.pass_flag ? "PASS" : "FAIL") + "</span></div>" +
+      (imgSrc ? '<img class="preview" loading="lazy" src="' + esc(imgSrc) +
+        '" alt="' + esc(rec.id) + '">' : "") +
+      '<div class="bars">' + bars + "</div>" +
+      (s.notes ? '<div class="notes">&ldquo;' + esc(s.notes) + "&rdquo;</div>" : "");
+    wrap.appendChild(card);
+  });
+}
+
+// ---------------------------------------------------------------- polling
+async function refreshRun(runId) {
+  if (!runId) return;
+  try {
+    const data = await api("/api/runs/" + encodeURIComponent(runId));
+    state.runId = runId;
+    state.results = data.results || [];
+    const st = data.state || {};
+    renderPipeline(st.stage || "idle", st);
+    renderLog(data.log_tail || []);
+    renderCards();
+    if (data.active) { startPolling(runId); } else { stopPolling(); }
+  } catch (e) {
+    renderLog(["[poll error] " + e.message]);
+  }
+}
+function startPolling(runId) {
+  if (state.poll) return;
+  state.poll = setInterval(() => refreshRun(runId), 1500);
+}
+function stopPolling() {
+  if (state.poll) { clearInterval(state.poll); state.poll = null; }
+}
+async function refreshRuns() {
+  try {
+    const data = await api("/api/runs");
+    const sel = $("runsel");
+    const prev = sel.value || state.runId;
+    sel.innerHTML = "";
+    (data.runs || []).forEach(r => {
+      const opt = document.createElement("option");
+      opt.value = r.run_id;
+      opt.textContent = r.run_id + "  [" + (r.stage || "?") + "]";
+      sel.appendChild(opt);
+    });
+    if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+    else if (sel.options.length) { sel.value = sel.options[0].value; refreshRun(sel.value); }
+  } catch (e) { /* server starting */ }
+}
+
+// ---------------------------------------------------------------- actions
+async function doUpload() {
+  const f = $("fileupload").files[0];
+  if (!f) return null;
+  const fd = new FormData();
+  fd.append("file", f);
+  const data = await api("/api/upload", { method: "POST", body: fd });
+  $("filepath").value = data.filename; // uploaded name resolves in uploads/
+  toast("Uploaded " + data.filename + " (" + data.size + " bytes)");
+  return data;
+}
+$("btnstart").addEventListener("click", async () => {
+  try {
+    await doUpload();
+    const source = $("filepath").value.trim();
+    if (!source) { toast("Enter a local path or upload a file first."); return; }
+    const body = {
+      source: source,
+      variants: parseInt($("variants").value, 10) || 2,
+      size: $("size").value.trim() || "64x64",
+    };
+    const data = await api("/api/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    toast("Run " + data.run_id + " started.");
+    state.results = [];
+    renderCards();
+    await refreshRuns();
+    $("runsel").value = data.run_id;
+    refreshRun(data.run_id);
+    startPolling(data.run_id);
+  } catch (e) { toast("Start failed: " + e.message, 6000); }
+});
+$("btncancel").addEventListener("click", async () => {
+  try {
+    const data = await api("/api/cancel", { method: "POST" });
+    toast(data.cancelled ? "Cancel requested." : "No active run.");
+  } catch (e) { toast("Cancel failed: " + e.message); }
+});
+document.querySelectorAll(".quickpick").forEach(btn => {
+  btn.addEventListener("click", async () => {
+    const name = btn.dataset.name;
+    try {
+      const data = await api("/api/sources");
+      const hit = (data.sources || []).find(s => s.name === name);
+      $("filepath").value = hit ? hit.path : name;
+    } catch (e) { $("filepath").value = name; }
+  });
+});
+$("runsel").addEventListener("change", () => { stopPolling(); refreshRun($("runsel").value); });
+$("sortby").addEventListener("change", () => { state.sortBy = $("sortby").value; renderCards(); });
+$("search").addEventListener("input", () => { state.search = $("search").value; renderCards(); });
+$("minscore").addEventListener("input", () => {
+  state.minScore = parseFloat($("minscore").value) || 0; renderCards();
+});
+$("btntoggle").addEventListener("click", () => {
+  state.banded = !state.banded;
+  $("btntoggle").textContent = state.banded ? "Color" : "Banded";
+  renderCards();
+});
+
+// ---------------------------------------------------------------- boot
+(async function boot() {
+  renderPipeline("idle", {});
+  await refreshRuns();
+  if ($("runsel").options.length) refreshRun($("runsel").value);
+  else setInterval(refreshRuns, 10000);
+})();
+</script>
+</body>
+</html>

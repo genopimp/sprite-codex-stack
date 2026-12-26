@@ -1,0 +1,1176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLAMA CORE // Mission Control</title>
+<style>
+:root{
+  --accent:#22d3ee; --accent2:#67e8f9; --glow:rgba(34,211,238,.45);
+  --bg:#04060d; --panel:rgba(12,18,34,.62); --line:rgba(120,180,255,.14);
+  --text:#dbeafe; --muted:#7c8db5; --warn:#fb3b5c;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Segoe UI",Inter,system-ui,sans-serif;overflow-x:hidden}
+body{transition:background 1.2s}
+body::before{content:"";position:fixed;inset:-50%;z-index:-3;
+  background-image:linear-gradient(rgba(120,180,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(120,180,255,.06) 1px,transparent 1px);
+  background-size:48px 48px;transform:perspective(600px) rotateX(58deg) translateY(0);
+  animation:gridmove 6s linear infinite}
+@keyframes gridmove{from{background-position:0 0}to{background-position:0 48px}}
+body::after{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background:radial-gradient(ellipse at 50% -10%,var(--glow),transparent 55%),radial-gradient(ellipse at 90% 110%,var(--glow),transparent 50%),radial-gradient(ellipse at 0% 80%,rgba(0,0,0,.2),transparent 50%);
+  transition:background 1.2s;opacity:.55;animation:breathe 5s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.4}50%{opacity:.7}}
+.scan{position:fixed;inset:0;z-index:50;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 3px)}
+body.st-IDLE{--accent:#22d3ee;--accent2:#a5f3fc;--glow:rgba(34,211,238,.45)}
+body.st-PROMPT_EVAL{--accent:#a855f7;--accent2:#e9d5ff;--glow:rgba(168,85,247,.55)}
+body.st-GENERATING{--accent:#10f5a0;--accent2:#67e8f9;--glow:rgba(16,245,160,.55)}
+body.st-OFFLINE{--accent:#fb3b5c;--accent2:#fda4af;--glow:rgba(251,59,92,.6)}
+body.st-STARTING{--accent:#fbbf24;--accent2:#fde68a;--glow:rgba(251,191,36,.5)}
+body.lowvram{--accent:#fb3b5c;--glow:rgba(251,59,92,.6)}
+
+header{display:flex;align-items:center;justify-content:space-between;padding:14px 22px 6px;gap:16px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:14px}
+.logo{width:42px;height:42px;border-radius:12px;border:1px solid var(--accent);display:grid;place-items:center;
+  box-shadow:0 0 18px var(--glow),inset 0 0 14px var(--glow);font-weight:800;color:var(--accent);letter-spacing:1px;animation:spinlogo 8s linear infinite}
+@keyframes spinlogo{0%,100%{filter:hue-rotate(0)}50%{filter:hue-rotate(25deg)}}
+h1{margin:0;font-size:20px;letter-spacing:4px;font-weight:700;text-shadow:0 0 14px var(--glow)}
+h1 span{color:var(--accent)}
+.sub{font-size:11px;color:var(--muted);letter-spacing:2px;text-transform:uppercase}
+.statepill{display:flex;align-items:center;gap:12px;padding:10px 20px;border-radius:999px;border:1px solid var(--accent);
+  background:rgba(0,0,0,.35);box-shadow:0 0 24px var(--glow),inset 0 0 18px rgba(0,0,0,.4);transition:all .6s}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px var(--accent);animation:pulse 1.4s ease-in-out infinite}
+body.st-OFFLINE .dot,body.lowvram .dot{animation-duration:.6s}
+body.st-IDLE .dot{animation-duration:2.6s}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.45);opacity:.55}}
+#stateText{font-size:20px;font-weight:800;letter-spacing:3px;color:var(--accent);text-shadow:0 0 12px var(--glow)}
+#stateDetail{font-size:11px;color:var(--muted);letter-spacing:1px}
+.clock{font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted);letter-spacing:2px;text-align:right}
+.clock b{display:block;color:var(--text);font-size:18px;letter-spacing:3px}
+
+main{display:grid;grid-template-columns:repeat(12,1fr);gap:14px;padding:10px 22px 22px}
+.card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 8px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.05);
+  overflow:hidden;transition:border-color .8s,box-shadow .8s}
+.card::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.8}
+.card::after{content:"";position:absolute;width:14px;height:14px;right:8px;bottom:8px;border-right:1px solid var(--accent);border-bottom:1px solid var(--accent);opacity:.5}
+.card h2{margin:0 0 8px;font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;justify-content:space-between}
+.card h2 em{font-style:normal;color:var(--accent)}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+@media (max-width:1100px){.c3,.c4,.c5{grid-column:span 6}.c7,.c8{grid-column:span 12}}
+
+/* core */
+#core{width:100%;height:330px;display:block}
+.corewrap{position:relative}
+.corestate{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:11px;letter-spacing:3px;color:var(--muted)}
+
+/* gauges */
+.gauge{display:flex;flex-direction:column;align-items:center}
+.gauge svg{width:100%;max-width:190px;height:auto;overflow:visible}
+.gtrack{fill:none;stroke:rgba(255,255,255,.07);stroke-width:12}
+.garc{fill:none;stroke:var(--accent);stroke-width:12;stroke-linecap:butt;filter:drop-shadow(0 0 6px var(--accent));transition:stroke .8s}
+.gticks line{stroke:rgba(255,255,255,.18);stroke-width:1}
+.gval{font-size:30px;font-weight:800;fill:#fff;text-anchor:middle;font-variant-numeric:tabular-nums}
+.gunit{font-size:11px;fill:var(--muted);text-anchor:middle;letter-spacing:2px}
+.gsub{font-size:12px;color:var(--muted);margin-top:-6px;text-align:center;min-height:16px}
+.gsub b{color:var(--accent2)}
+.headroom{width:100%;height:8px;border-radius:6px;background:rgba(255,255,255,.07);margin-top:8px;overflow:hidden;position:relative}
+.headroom i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--accent),var(--accent2));box-shadow:0 0 10px var(--accent);transition:width .9s}
+.alert{margin-top:6px;font-size:11px;letter-spacing:2px;color:var(--warn);font-weight:700;display:none}
+.alert.on{display:block;animation:blink .7s steps(2) infinite}
+@keyframes blink{50%{opacity:.2}}
+
+canvas.chart{width:100%;height:190px;display:block}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);letter-spacing:1px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
+
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}
+.kv div{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05)}
+.kv small{display:block;font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
+.kv b{font-size:16px;font-variant-numeric:tabular-nums;font-weight:700;word-break:break-all}
+.kv b.acc{color:var(--accent)}
+.bar{height:6px;border-radius:4px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#a855f7,#e9d5ff);box-shadow:0 0 8px #a855f7;transition:width .6s}
+
+/* console */
+.console-tools{display:flex;gap:8px;align-items:center}
+.console-tools input{background:rgba(0,0,0,.4);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:4px 8px;font-size:12px;width:150px;outline:none}
+.console-tools input:focus{border-color:var(--accent)}
+.btn{background:rgba(0,0,0,.4);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:4px 10px;font-size:11px;letter-spacing:1px;cursor:pointer}
+.btn.on{border-color:var(--accent);color:var(--accent);box-shadow:0 0 10px var(--glow)}
+#log{height:260px;overflow:auto;font-family:Consolas,"Cascadia Mono",monospace;font-size:12px;line-height:1.55;background:rgba(0,0,0,.45);
+  border-radius:10px;padding:8px 10px;border:1px solid rgba(255,255,255,.05)}
+#log div{white-space:pre-wrap;word-break:break-all;animation:fadein .35s ease}
+@keyframes fadein{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+.l-time{color:#34f5b0;text-shadow:0 0 6px rgba(52,245,176,.5)}
+.l-pp{color:#c084fc}
+.l-slot{color:#7dd3fc}
+.l-warn{color:#fbbf24}
+.l-err{color:#fb7185;font-weight:700}
+.l-norm{color:#9fb0d6}
+.tasks{font-size:12px;color:var(--muted)}
+.tasks table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tasks td,.tasks th{padding:3px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.05)}
+.tasks th{font-size:10px;letter-spacing:1px;font-weight:600}
+.offline-banner{display:none}
+footer{padding:0 22px 14px;font-size:11px;color:var(--muted);letter-spacing:1px;display:flex;justify-content:space-between}
+
+/* CPU & system RAM offload */
+.offgrid{display:grid;grid-template-columns:1.05fr 1.15fr 1.25fr;gap:14px}
+.offcol{min-width:0}
+.offtitle{font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:6px;display:flex;justify-content:space-between}
+.offtitle b{color:var(--accent2);font-weight:700;letter-spacing:1px}
+.meters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.meter{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.05)}
+.meter small{display:block;font-size:10px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
+.meter b{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;color:#fff}
+.meter b i{font-style:normal;font-size:12px;color:var(--muted);margin-left:2px}
+.meter .sub2{font-size:11px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rambar{height:14px;border-radius:7px;background:rgba(255,255,255,.07);overflow:hidden;display:flex;margin-top:8px;position:relative}
+.rambar span{display:block;height:100%;transition:width .8s}
+.rambar .sys{background:linear-gradient(90deg,#3b82f6,#60a5fa)}
+.rambar .llama{background:linear-gradient(90deg,#f59e0b,#fde68a);box-shadow:0 0 8px rgba(245,158,11,.6)}
+.split{height:26px;border-radius:8px;background:rgba(255,255,255,.07);overflow:hidden;display:flex;margin:6px 0 6px}
+.split span{display:flex;align-items:center;justify-content:center;height:100%;font-size:11px;font-weight:700;color:#04060d;white-space:nowrap;overflow:hidden;transition:width .8s}
+.split .gpu{background:linear-gradient(90deg,#10f5a0,#67e8f9)}
+.split .cpum{background:linear-gradient(90deg,#f59e0b,#fcd34d)}
+.bk{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.bk td,.bk th{padding:3px 6px;text-align:right;border-bottom:1px solid rgba(255,255,255,.05)}
+.bk th{font-size:10px;letter-spacing:1px;color:var(--muted);font-weight:600}
+.bk td:first-child,.bk th:first-child{text-align:left}
+.bk .g{color:#67e8f9}.bk .c{color:#fcd34d}
+.offnote{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:11px;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);line-height:1.3;max-width:100%}
+.chip b{display:block;font-family:Consolas,"Cascadia Mono",monospace;font-size:11px;letter-spacing:.3px}
+.chip span{color:var(--muted);font-size:10.5px}
+.chip.cpu{border-color:rgba(245,158,11,.45)} .chip.cpu b{color:#fcd34d}
+.chip.gpu{border-color:rgba(34,211,238,.4)} .chip.gpu b{color:#67e8f9}
+@media (max-width:1100px){.offgrid{grid-template-columns:1fr}}
+
+/* neural core legend */
+#core{width:100%;height:330px;display:block}
+
+/* turn token tank */
+.corewrap .corestate{display:none}
+#core{height:440px}
+#tankMeta{margin-top:-2px}
+.tankpills{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-top:2px}
+.tp{font-size:10.5px;letter-spacing:.4px;padding:2px 8px;border-radius:999px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tp i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.tp b{font-weight:700}
+.tp.think{border-color:rgba(168,85,247,.45)} .tp.think b{color:#d8b4fe}
+.tp.tool{border-color:rgba(34,211,238,.45)} .tp.tool b{color:#67e8f9}
+.tp.text{border-color:rgba(52,211,153,.45)} .tp.text b{color:#6ee7b7}
+.tp.doubt{border-color:rgba(245,158,11,.55)} .tp.doubt b{color:#fcd34d}
+.tp.live{border-color:rgba(56,189,248,.55)} .tp.live b{color:#7dd3fc}
+.tpsess{text-align:center;font-size:10px;letter-spacing:1.2px;color:var(--muted);margin-top:4px;text-transform:uppercase}
+.tpsess b{color:var(--accent2);font-weight:700}
+#coreLegend{display:grid;grid-template-columns:1fr;gap:1px}
+.keyBtn{font:inherit;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--accent);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:999px;padding:2px 9px;cursor:pointer;margin-left:auto;margin-right:8px;transition:border-color .2s,box-shadow .2s}
+.keyBtn:hover,.keyBtn.on{border-color:var(--accent);box-shadow:0 0 10px var(--glow)}
+.card h2 .coreTokEm{margin-left:0}
+#legendPop{position:fixed;z-index:80;width:330px;max-width:calc(100vw - 16px);display:none;flex-direction:column;
+  background:rgba(8,12,24,.88);border:1px solid rgba(120,180,255,.28);border-radius:14px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  box-shadow:0 12px 40px rgba(0,0,0,.6),0 0 24px var(--glow),inset 0 1px 0 rgba(255,255,255,.06);overflow:hidden}
+#legendPop.open{display:flex;animation:popin .18s ease}
+@keyframes popin{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+#legendPop::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent)}
+.popHead{display:flex;align-items:center;justify-content:space-between;padding:10px 12px 8px;cursor:move;user-select:none;border-bottom:1px solid rgba(255,255,255,.06)}
+.popHead span{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--muted);font-weight:600}
+.popHead span b{color:var(--accent);font-weight:700}
+.popHead small{display:block;font-size:9.5px;letter-spacing:1px;color:var(--muted);text-transform:none;margin-top:2px}
+.popClose{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:7px;width:24px;height:24px;line-height:20px;font-size:16px;cursor:pointer}
+.popClose:hover{border-color:var(--accent);color:var(--accent)}
+.popBody{padding:6px 8px 8px;overflow:auto;max-height:calc(100vh - 80px)}
+.lg{display:grid;grid-template-columns:12px 1fr auto;grid-template-rows:auto auto;column-gap:7px;align-items:center;padding:3px 6px;border-radius:7px;border:1px solid transparent;cursor:default;transition:background .2s,border-color .2s}
+.lg i{grid-row:span 2;width:12px;height:12px;border-radius:3px;box-shadow:0 0 6px rgba(255,255,255,.15)}
+.lg .el{font-size:11.5px;color:var(--text);letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg .mt{font-size:9.5px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg b{grid-column:3;grid-row:span 2;font-size:12px;font-variant-numeric:tabular-nums;color:var(--accent2);font-weight:700;text-align:right;white-space:nowrap}
+.lg:hover,.lg.hov{background:rgba(255,255,255,.05);border-color:var(--accent)}
+</style>
+</head>
+<body class="st-STARTING">
+<div class="scan"></div>
+<header>
+  <div class="brand">
+    <div class="logo">LC</div>
+    <div><h1>LLAMA <span>CORE</span> // MISSION CONTROL</h1><div class="sub" id="modelSub">llama-server · RTX 4070 SUPER · Alienware-Ryzen</div></div>
+  </div>
+  <div class="statepill"><div class="dot"></div><div><div id="stateText">CONNECTING</div><div id="stateDetail">contacting monitor…</div></div></div>
+  <div class="clock"><b id="clk">--:--:--</b><span id="pollInfo">telemetry 1 Hz</span></div>
+</header>
+
+<main>
+  <section class="card c5 corewrap">
+    <h2><span>Neural Core</span><span style="display:flex;align-items:center;gap:4px"><button type="button" class="keyBtn" id="coreKeyBtn" aria-expanded="false" aria-controls="legendPop" title="Show what each animation means">Core Key &#8599;</button><em id="coreTok">0.0 tok/s</em></span></h2>
+    <canvas id="core"></canvas>
+    <div id="tankMeta"><div class="tankpills" id="tankPills"></div><div class="tpsess" id="tankSess"></div></div>
+    <div class="corestate" id="coreState">—</div>
+  </section>
+
+  <section class="card c7">
+    <h2>Engine Gauges <em id="gaugeState"></em></h2>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+      <div class="gauge">
+        <svg viewBox="0 0 200 170" data-g="tok"><g class="gticks"></g><path class="gtrack"/><path class="garc"/><text class="gval" x="100" y="100">0</text><text class="gunit" x="100" y="122">TOK/S</text></svg>
+        <div class="gsub">avg <b id="tgAvg">—</b> · 3s <b id="tg3">—</b></div>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 200 170" data-g="gpu"><g class="gticks"></g><path class="gtrack"/><path class="garc"/><text class="gval" x="100" y="100">0</text><text class="gunit" x="100" y="122">GPU %</text></svg>
+        <div class="gsub">mem ctrl <b id="memUtil">—</b></div>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 200 170" data-g="vram"><g class="gticks"></g><path class="gtrack"/><path class="garc"/><text class="gval" x="100" y="100">0</text><text class="gunit" x="100" y="122">VRAM MiB</text></svg>
+        <div class="gsub"><b id="vramTxt">— / 12,282 MiB</b></div>
+        <div class="headroom" title="VRAM headroom"><i id="vramHead"></i></div>
+        <div class="alert" id="vramAlert">⚠ LOW VRAM HEADROOM</div>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 200 170" data-g="temp"><g class="gticks"></g><path class="gtrack"/><path class="garc"/><text class="gval" x="100" y="100">0</text><text class="gunit" x="100" y="122">TEMP °C</text></svg>
+        <div class="gsub">power <b id="pwrTxt">— W</b></div>
+        <div class="headroom"><i id="pwrBar"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card c6">
+    <h2>Token Throughput <em id="tokNow">0.0 tok/s</em></h2>
+    <canvas class="chart" id="chartTok"></canvas>
+  </section>
+  <section class="card c6">
+    <h2><span>GPU Load · VRAM · Temp</span><span class="legend"><span><i style="background:#10f5a0"></i>GPU %</span><span><i style="background:#a855f7"></i>VRAM %</span><span><i style="background:#fbbf24"></i>Temp °C</span></span></h2>
+    <canvas class="chart" id="chartGpu"></canvas>
+  </section>
+
+  <section class="card c5">
+    <h2>Active Inference</h2>
+    <div class="kv">
+      <div><small>Model</small><b class="acc" id="kModel">—</b></div>
+      <div><small>Quant / Context</small><b id="kCtx">—</b></div>
+      <div><small>Active Task ID</small><b id="kTask">—</b></div>
+      <div><small>Tokens Generated</small><b class="acc" id="kNgen">—</b></div>
+      <div><small>Context Used</small><b id="kCtxUsed">—</b></div>
+      <div><small>Last Prompt Eval</small><b id="kPP">—</b></div>
+      <div><small>Last Gen Eval</small><b id="kGE">—</b></div>
+      <div><small>MTP Draft Accept</small><b id="kDraft">—</b></div>
+    </div>
+    <div id="ppWrap" style="display:none;margin-top:8px"><small style="font-size:10px;letter-spacing:2px;color:var(--muted)">PROMPT PROGRESS <span id="ppTxt"></span></small><div class="bar"><i id="ppBar"></i></div></div>
+  </section>
+
+  <section class="card c3">
+    <h2>Hardware</h2>
+    <div class="kv" style="grid-template-columns:1fr">
+      <div><small>llama-server PID / RAM</small><b id="kProc">—</b></div>
+      <div><small>Core / Mem Clock</small><b id="kClk">—</b></div>
+      <div><small>Fan Speed</small><b id="kFan">—</b></div>
+      <div><small>Power</small><b id="kPwr">—</b></div>
+    </div>
+  </section>
+
+  <section class="card c4">
+    <h2>Recent Tasks</h2>
+    <div class="tasks" id="tasks">—</div>
+  </section>
+
+  <section class="card c12" id="offloadCard">
+    <h2><span>CPU &amp; System RAM Offload</span><em id="offSrc">llama.cpp placement</em></h2>
+    <div class="offgrid">
+      <div class="offcol">
+        <div class="offtitle"><span>Live CPU &amp; System RAM</span><b id="coresTxt"></b></div>
+        <div class="meters">
+          <div class="meter"><small>System CPU</small><b><span id="sysCpu">&mdash;</span><i>%</i></b><div class="bar"><i id="sysCpuBar" style="background:linear-gradient(90deg,#3b82f6,#93c5fd)"></i></div></div>
+          <div class="meter"><small>llama-server CPU</small><b><span id="llCpu">&mdash;</span><i>%</i></b><div class="bar"><i id="llCpuBar" style="background:linear-gradient(90deg,#f59e0b,#fde68a)"></i></div><div class="sub2" id="llThr">&mdash;</div></div>
+        </div>
+        <div style="margin-top:8px" class="meter">
+          <small>System RAM <span id="ramLoad" style="float:right"></span></small>
+          <b><span id="ramUsed">&mdash;</span><i>GB used</i></b> <span style="color:var(--muted);font-size:12px" id="ramTot"></span>
+          <div class="rambar"><span class="sys" id="ramSysBar"></span><span class="llama" id="ramLlBar"></span></div>
+          <div class="sub2" id="ramDetail">&mdash;</div>
+          <div class="sub2" id="llMem">&mdash;</div>
+        </div>
+      </div>
+      <div class="offcol">
+        <div class="offtitle"><span>Model Weights: GPU vs System RAM</span><b id="modelSizeTxt"></b></div>
+        <div class="split" id="splitBar"></div>
+        <div class="legend" id="splitLegend" style="flex-wrap:wrap;gap:6px 14px"></div>
+        <table class="bk" id="bkTable" style="margin-top:6px"></table>
+        <div class="offnote" id="offNote"></div>
+      </div>
+      <div class="offcol">
+        <div class="offtitle"><span>What's offloaded to CPU / RAM</span><b id="layerTxt"></b></div>
+        <div class="chips" id="ruleChips"></div>
+        <div class="offnote" id="warnNote"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card c12">
+    <h2><span>Live Log Console · D:\LLM\llama-server.log <em id="logAge"></em></span>
+      <span class="console-tools"><input id="filter" placeholder="filter…"><button class="btn on" id="pauseBtn">AUTO-SCROLL</button></span></h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<div id="legendPop" role="dialog" aria-label="Neural core key">
+  <div class="popHead" id="legendPopHead"><div><span>Neural Core <b>Key</b></span><small>Hover a row to highlight that element on the core &middot; drag to move</small></div><button type="button" class="popClose" id="legendPopClose" aria-label="Close" title="Close (Esc)">&times;</button></div>
+  <div class="popBody"><div id="coreLegend" aria-label="Neural core legend: animation element to metric"></div></div>
+</div>
+<footer><span id="footL">monitor · 127.0.0.1</span><span id="footR"></span></footer>
+
+<script>
+(function(){
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt = (v,d=0) => (v===null||v===undefined||isNaN(v)) ? "—" : Number(v).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+let T = null, smooth = {tok:0,gpu:0,load:0}, paused = false, lastLogSig = "", conn = true;
+
+// ---------- gauges ----------
+const G = {};
+function arcPath(cx,cy,r,a0,a1){const p=(a)=>({x:cx+r*Math.cos(a),y:cy+r*Math.sin(a)});const s=p(a0),e=p(a1);const big=(a1-a0)>Math.PI?1:0;return "M "+s.x+" "+s.y+" A "+r+" "+r+" 0 "+big+" 1 "+e.x+" "+e.y;}
+const A0 = Math.PI*0.75, A1 = Math.PI*2.25;
+document.querySelectorAll("svg[data-g]").forEach(svg=>{
+  const name = svg.dataset.g;
+  svg.querySelector(".gtrack").setAttribute("d", arcPath(100,95,72,A0,A1));
+  const arc = svg.querySelector(".garc"); arc.setAttribute("d", arcPath(100,95,72,A0,A1));
+  const len = arc.getTotalLength(); arc.style.strokeDasharray = len; arc.style.strokeDashoffset = len;
+  const tg = svg.querySelector(".gticks");
+  for(let i=0;i<=20;i++){const a=A0+(A1-A0)*i/20;const r1=i%5===0?84:87,r2=90;
+    const l=document.createElementNS("http://www.w3.org/2000/svg","line");
+    l.setAttribute("x1",100+r1*Math.cos(a));l.setAttribute("y1",95+r1*Math.sin(a));l.setAttribute("x2",100+r2*Math.cos(a));l.setAttribute("y2",95+r2*Math.sin(a));tg.appendChild(l);}
+  G[name] = {arc,len,val:svg.querySelector(".gval"),shown:0,target:0,dec:0,frac:0,fracTarget:0};
+});
+function setGauge(name, value, max, dec=0, label){
+  const g = G[name]; const f = Math.max(0, Math.min(1, (value||0)/max));
+  g.fracTarget = f; g.target = value||0; g.dec = dec;
+  if(label!==undefined) g.label = label;
+}
+function tickNumbers(){
+  for(const k in G){const g=G[k]; g.frac += (g.fracTarget-g.frac)*0.12; if(Math.abs(g.fracTarget-g.frac)<0.002) g.frac=g.fracTarget; g.arc.style.strokeDashoffset = g.len*(1-g.frac); g.shown += (g.target-g.shown)*0.18; if(Math.abs(g.target-g.shown)<0.05) g.shown=g.target;
+    g.val.textContent = g.label!==undefined ? g.label : fmt(g.shown,g.dec);}
+  requestAnimationFrame(tickNumbers);
+}
+requestAnimationFrame(tickNumbers);
+
+function accent(){return getComputedStyle(document.body).getPropertyValue("--accent").trim()||"#22d3ee";}
+// ---------- neural core (1 attribute <-> 1 metric) ----------
+const core = $("core"), cx2 = core.getContext("2d");
+let lastFrame = performance.now();
+// ---- token pips: exactly one pip per generated token
+const TOK = {pips:[], accum:0, pending:0, drain:0, lastCount:null, lastTask:null, total:0, seq:0, flash:0};
+function spawnPip(cr0){
+  const a = TOK.seq * 2.399963; TOK.seq++;           // golden-angle spread so successive tokens fan out
+  TOK.pips.push({a, age:0, life:1.35, born:performance.now()});
+  if(TOK.pips.length>160) TOK.pips.shift();
+  TOK.total++; TOK.flash = 1;
+}
+function updateTokens(dt, t, st){
+  const L = (T && T.llama) || {};
+  const cnt = L.n_decoded!=null ? L.n_decoded : L.n_gen;
+  const gen = st==="GENERATING";
+  if(cnt!=null){
+    if(TOK.lastCount==null || L.task_id!==TOK.lastTask || cnt < TOK.lastCount){ TOK.lastCount = cnt; TOK.lastTask = L.task_id; TOK.pending = 0; }
+    else if(cnt > TOK.lastCount){
+      const d = cnt - TOK.lastCount; TOK.lastCount = cnt;
+      if(gen && d <= 400){
+        const c = Math.min(d, TOK.est||0); TOK.est = (TOK.est||0) - c;   // reconcile fallback estimates
+        if(d - c > 0){ TOK.pending += d - c; TOK.drain = 0; }
+        TOK.credit = (TOK.credit||0) + c;
+      }
+    }
+  }
+  if(TOK.pending > 0) TOK.sinceDelta = 0; else TOK.sinceDelta = (TOK.sinceDelta||0) + dt;
+  if(!gen){ TOK.pending = 0; TOK.accum = 0; TOK.credit = 0; }
+  else if(TOK.pending > 0){
+    // release the real token delta evenly across ~1 s (one poll interval)
+    TOK.drain += dt;
+    const rate = Math.max(TOK.pending, t.tok) / Math.max(0.05, 1.0 - Math.min(TOK.drain,0.95));
+    TOK.accum += dt * Math.min(rate, 120);
+    while(TOK.accum >= 1 && TOK.pending > 0){ TOK.accum -= 1; TOK.pending--; spawnPip(); }
+    if(TOK.pending===0) TOK.accum = 0;
+  } else if(t.tok > 0 && (cnt==null || TOK.sinceDelta > 2.5)){
+    // rate-based fallback: no counter exposed, or counter hasn't advanced for >2.5 s
+    TOK.accum += dt * t.tok;
+    while(TOK.accum >= 1){
+      TOK.accum -= 1;
+      if(TOK.credit > 0){ TOK.credit--; continue; }   // already fired from an earlier estimate
+      spawnPip(); TOK.est = (TOK.est||0) + 1;
+    }
+  }
+  TOK.flash = Math.max(0, TOK.flash - dt*6);
+  for(const p of TOK.pips) p.age += dt;
+  TOK.pips = TOK.pips.filter(p => p.age < p.life);
+}
+let hoverKey = null;
+const TAU = Math.PI*2;
+function fitCanvas(c){const dpr=window.devicePixelRatio||1;const w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}c.getContext("2d").setTransform(dpr,0,0,dpr,0,0);return [w,h];}
+function hexA(hex,a){hex=hex.replace("#","");if(hex.length===3)hex=hex.split("").map(c=>c+c).join("");const n=parseInt(hex,16);return "rgba("+(n>>16)+","+((n>>8)&255)+","+(n&255)+","+a+")";}
+function hsl(h,s,l,a=1){return "hsla("+h.toFixed(1)+","+s+"%,"+l+"%,"+a+")";}
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const num0 = v => (v===null||v===undefined||isNaN(v)) ? null : Number(v);
+
+// temperature -> hue: <50C teal/cyan, 60-70C blue -> amber, >=75C orange/crimson
+const TEMP_STOPS = [[35,178],[50,190],[58,215],[64,48],[70,36],[75,22],[85,0]];
+function tempHue(t){
+  if(t==null) return 178;
+  if(t<=TEMP_STOPS[0][0]) return TEMP_STOPS[0][1];
+  for(let i=1;i<TEMP_STOPS.length;i++){
+    const [t1,h1]=TEMP_STOPS[i-1],[t2,h2]=TEMP_STOPS[i];
+    if(t<=t2) return h1+(h2-h1)*(t-t1)/(t2-t1);
+  }
+  return 0;
+}
+
+// smoothed metric values (exponential lerp) + integrated animation phases
+const M = {vram:0, util:0, hue:178, tok:0, pp:0, power:0, ctx:0, ram:0, llamaRam:0, cpu:0, llamaCpu:0, accept:0, meanLen:1, fan:0};
+const PH = {beat:0, orbit:0, fan:0, state:0, echo:0, moe:0};
+const STATE_COL = {GENERATING:"#10f5a0", PROMPT_EVAL:"#a855f7", IDLE:"#22d3ee", OFFLINE:"#fb3b5c", STARTING:"#fbbf24"};
+
+function readMetrics(){
+  const g = (T && T.gpu) || {}, L = (T && T.llama) || {}, S = (T && T.system) || {}, P = (T && T.process) || {};
+  const pr = L.props || {};
+  const st = T ? (T.state||"OFFLINE") : "STARTING";
+  const vt = g.vram_total || 12282;
+  const m = {};
+  m.vram = g.ok && g.vram_used!=null ? clamp(g.vram_used/vt,0,1) : 0;
+  m.util = g.ok && g.util!=null ? clamp(g.util/100,0,1) : 0;
+  m.temp = g.ok ? num0(g.temp) : null;
+  m.hue = tempHue(m.temp);
+  m.tok = st==="GENERATING" ? (num0(L.live_tok_s)||0) : 0;
+  m.pp = L.prompt_eval && L.prompt_eval.tok_s!=null ? num0(L.prompt_eval.tok_s)||0 : 0;
+  m.power = g.power!=null && g.power_limit ? clamp(g.power/g.power_limit,0,1.2) : 0;
+  m.ctx = L.ctx_used!=null && pr.n_ctx ? clamp(L.ctx_used/pr.n_ctx,0,1) : 0;
+  m.ram = S.ram_used_gb!=null && S.ram_total_gb ? clamp(S.ram_used_gb/S.ram_total_gb,0,1) : 0;
+  const ll = S.llama_rss_gb ?? P.ram_gb;
+  m.llamaRam = ll!=null && S.ram_total_gb ? clamp(ll/S.ram_total_gb,0,m.ram) : 0;
+  m.cpu = S.cpu_pct!=null ? clamp(S.cpu_pct/100,0,1) : 0;
+  m.llamaCpu = S.llama_cpu_pct!=null ? clamp(S.llama_cpu_pct/100,0,1) : 0;
+  m.accept = L.draft && L.draft.acceptance!=null ? clamp(L.draft.acceptance,0,1) : 0;
+  m.meanLen = L.draft && L.draft.mean_len!=null ? L.draft.mean_len : 1;
+  m.fan = g.fan!=null ? clamp(g.fan/100,0,1) : 0;
+  m.state = st;
+  m.raw = {g, L, S, P, pr, ll};
+  return m;
+}
+
+function arcSeg(X,Y,r,a0,a1,color,lw,glow){
+  if(a1<=a0) return;
+  cx2.beginPath(); cx2.arc(X,Y,r,a0,a1);
+  cx2.strokeStyle=color; cx2.lineWidth=lw; cx2.lineCap="butt";
+  if(glow){cx2.shadowColor=color; cx2.shadowBlur=glow;}
+  cx2.stroke(); cx2.shadowBlur=0;
+}
+function emph(key){ return hoverKey===null ? 1 : (hoverKey===key ? 1 : 0.22); }
+
+function drawCore(now){
+  const dt = Math.min(0.05,(now-lastFrame)/1000); lastFrame = now;
+  const [w,h] = fitCanvas(core);
+  const t = readMetrics();
+  const k = 1-Math.exp(-dt*3.2); // ~0.3 s time constant, fluid between 1 Hz polls
+  for(const key of ["vram","util","hue","tok","pp","power","ctx","ram","llamaRam","cpu","llamaCpu","accept","meanLen","fan"]) M[key] += (t[key]-M[key])*k;
+  const st = t.state, offline = st==="OFFLINE";
+  updateTokens(dt, t, st);
+
+  // phase integration: each speed comes from exactly one metric
+  const beatHz = 0.35 + Math.min(M.pp,400)/400*2.25;         // prompt eval tok/s -> heartbeat
+  PH.beat += dt*beatHz*TAU;
+  PH.orbit += dt*(0.15 + M.power*2.6);                         // power -> orbit speed
+  if(M.fan > 0.005) PH.fan += dt*(0.1 + M.fan*2.2);            // fan % -> tick rotation (paused at 0)
+  PH.state += dt*(st==="PROMPT_EVAL"?1.1:(st==="GENERATING"?0.9:0.35));
+  PH.echo += dt*(0.25 + M.accept*0.9);
+  PH.moe += dt*(0.25 + M.llamaCpu*1.4);
+
+  cx2.clearRect(0,0,w,h);
+  const tankH = 92;
+  const coreH = Math.max(200, h - tankH);
+  const X=w/2, Y=coreH/2, R=Math.min(w, coreH)*0.47;
+  const hue = M.hue;
+  const coreCol = offline ? "#6b7280" : hsl(hue,92,58);
+  const dim = offline ? 0.35 : 1;
+
+  // ---- Fan / cooling tick ring (outermost): rotation speed = fan %
+  cx2.save(); cx2.globalAlpha = emph("fan")*dim;
+  const rFan = R*0.985, ticks = 60;
+  for(let i=0;i<ticks;i++){
+    const a = PH.fan + i/ticks*TAU;
+    const long = i%5===0;
+    cx2.beginPath(); cx2.moveTo(X+Math.cos(a)*rFan*(long?0.93:0.955), Y+Math.sin(a)*rFan*(long?0.93:0.955));
+    cx2.lineTo(X+Math.cos(a)*rFan, Y+Math.sin(a)*rFan);
+    cx2.strokeStyle = "rgba(148,197,255,"+(long?0.55:0.28)+")"; cx2.lineWidth = long?1.6:1; cx2.stroke();
+  }
+  cx2.restore();
+
+  // ---- Outer segmented arc #2: System RAM used %, llama working-set slice highlighted
+  cx2.save(); cx2.globalAlpha = emph("ram")*dim;
+  const rRam = R*0.90, segN = 40, a0 = -Math.PI*0.5;
+  const filled = Math.round(M.ram*segN), llSeg = Math.round(M.llamaRam*segN);
+  for(let i=0;i<segN;i++){
+    const s = a0 + i/segN*TAU + 0.012, e = a0 + (i+1)/segN*TAU - 0.012;
+    if(i < llSeg) arcSeg(X,Y,rRam,s,e,"#fbbf24",5,hoverKey==="ram"?10:5);
+    else if(i < filled) arcSeg(X,Y,rRam,s,e,"#60a5fa",5,hoverKey==="ram"?10:4);
+    else arcSeg(X,Y,rRam,s,e,"rgba(255,255,255,.07)",5,0);
+  }
+  cx2.restore();
+
+  // ---- Outer segmented arc #1: KV context fill %
+  cx2.save(); cx2.globalAlpha = emph("ctx")*dim;
+  const rKv = R*0.81, kvN = 32, kvFill = M.ctx*kvN;
+  for(let i=0;i<kvN;i++){
+    const s = a0 + i/kvN*TAU + 0.014, e = a0 + (i+1)/kvN*TAU - 0.014;
+    if(i+1 <= kvFill) arcSeg(X,Y,rKv,s,e,"#c084fc",5,6);
+    else if(i < kvFill){ const mid = s+(e-s)*(kvFill-i); arcSeg(X,Y,rKv,s,mid,"#c084fc",5,6); arcSeg(X,Y,rKv,mid,e,"rgba(255,255,255,.07)",5,0);}
+    else arcSeg(X,Y,rKv,s,e,"rgba(255,255,255,.07)",5,0);
+  }
+  cx2.restore();
+
+  // ---- State ring / mode aura
+  cx2.save(); cx2.globalAlpha = emph("state");
+  const rState = R*0.72, sc = STATE_COL[st] || "#22d3ee";
+  cx2.beginPath(); cx2.arc(X,Y,rState,0,TAU); cx2.strokeStyle = hexA(sc, st==="IDLE"?0.35:0.55); cx2.lineWidth = hoverKey==="state"?3:1.6;
+  cx2.shadowColor=sc; cx2.shadowBlur = st==="IDLE"?4:12; cx2.stroke(); cx2.shadowBlur=0;
+  if(st==="PROMPT_EVAL"){
+    // inward-streaming sweep: bright dashes running around, plus streaks flowing inward
+    cx2.setLineDash([10,14]); cx2.lineDashOffset = PH.state*60;
+    cx2.beginPath(); cx2.arc(X,Y,rState,0,TAU); cx2.strokeStyle=hexA(sc,0.95); cx2.lineWidth=3; cx2.stroke(); cx2.setLineDash([]);
+    for(let i=0;i<12;i++){
+      const a = i/12*TAU + PH.state*0.4, u = (PH.state*0.8 + i/12)%1;
+      const rr = rState - u*(rState - R*0.40);
+      cx2.beginPath(); cx2.arc(X+Math.cos(a)*rr, Y+Math.sin(a)*rr, 1.8, 0, TAU); cx2.fillStyle=hexA(sc,0.9*(1-u*0.5)); cx2.fill();
+    }
+  } else if(st==="GENERATING"){
+    // outward bursts: rings expanding from the state ring
+    for(let i=0;i<3;i++){
+      const u = (PH.state*0.7 + i/3)%1, rr = rState + u*(rFan-rState)*0.9;
+      cx2.beginPath(); cx2.arc(X,Y,rr,0,TAU); cx2.strokeStyle=hexA(sc,0.55*(1-u)); cx2.lineWidth=2; cx2.stroke();
+    }
+    cx2.beginPath(); cx2.arc(X,Y,rState,0,TAU); cx2.strokeStyle=hexA(sc,0.95); cx2.lineWidth=2.4; cx2.stroke();
+  } else if(st==="IDLE"){
+    const b = 0.5+0.5*Math.sin(PH.state*TAU*0.5);
+    cx2.beginPath(); cx2.arc(X,Y,rState,0,TAU); cx2.strokeStyle=hexA(sc,0.25+0.35*b); cx2.lineWidth=2; cx2.stroke();
+  } else if(st==="OFFLINE"){
+    cx2.setLineDash([4,6]); cx2.beginPath(); cx2.arc(X,Y,rState,0,TAU); cx2.strokeStyle=hexA(sc,0.9); cx2.lineWidth=2.4; cx2.stroke(); cx2.setLineDash([]);
+  } else {
+    cx2.setLineDash([2,8]); cx2.lineDashOffset=-PH.state*40; cx2.beginPath(); cx2.arc(X,Y,rState,0,TAU); cx2.strokeStyle=hexA(sc,0.9); cx2.lineWidth=2.4; cx2.stroke(); cx2.setLineDash([]);
+  }
+  cx2.restore();
+
+  // ---- Radial synapse filaments: count & activity = system CPU %
+  const FN = 28, active = Math.round(M.cpu*FN);
+  const rIn = R*0.50, rOut = R*0.765;
+  cx2.save(); cx2.globalAlpha = emph("cpu")*dim;
+  for(let i=0;i<FN;i++){
+    const a = i/FN*TAU + 0.05, on = i < active;
+    const x1=X+Math.cos(a)*rIn, y1=Y+Math.sin(a)*rIn;
+    const bend = (i%2?1:-1)*0.06;
+    const xm=X+Math.cos(a+bend)*(rIn+rOut)/2, ym=Y+Math.sin(a+bend)*(rIn+rOut)/2;
+    const x2=X+Math.cos(a)*rOut, y2=Y+Math.sin(a)*rOut;
+    cx2.beginPath(); cx2.moveTo(x1,y1); cx2.quadraticCurveTo(xm,ym,x2,y2);
+    if(on){
+      const flick = 0.55+0.45*Math.sin(PH.beat*0.5 + i*1.7);
+      cx2.strokeStyle="rgba(125,211,252,"+(0.35+0.5*flick)+")"; cx2.lineWidth=1.3; cx2.shadowColor="#7dd3fc"; cx2.shadowBlur=6;
+    } else { cx2.strokeStyle="rgba(255,255,255,.06)"; cx2.lineWidth=1; }
+    cx2.stroke(); cx2.shadowBlur=0;
+    if(on){ cx2.beginPath(); cx2.arc(x2,y2,2,0,TAU); cx2.fillStyle="rgba(186,230,253,.9)"; cx2.fill(); }
+  }
+  cx2.restore();
+
+  // ---- Golden MoE-offload pulses travelling between outer RAM ring and GPU core: llama-server CPU %
+  cx2.save(); cx2.globalAlpha = emph("llamaCpu")*dim;
+  const moeN = Math.round(M.llamaCpu*10);
+  for(let i=0;i<moeN;i++){
+    const a = (i*0.618034*TAU) + Math.PI*0.15;
+    const u = (PH.moe + i/Math.max(1,moeN))%1;          // 0 at RAM ring -> 1 at core
+    const rr = rRam - u*(rRam - R*0.2);
+    const px = X+Math.cos(a)*rr, py = Y+Math.sin(a)*rr;
+    const tail = Math.min(1,u+0.12), tx = X+Math.cos(a)*(rRam - tail*(rRam-R*0.2)), ty = Y+Math.sin(a)*(rRam - tail*(rRam-R*0.2));
+    cx2.beginPath(); cx2.moveTo(tx,ty); cx2.lineTo(px,py); cx2.strokeStyle="rgba(251,191,36,.55)"; cx2.lineWidth=1.6; cx2.stroke();
+    cx2.beginPath(); cx2.arc(px,py,2.6,0,TAU); cx2.fillStyle="#fde68a"; cx2.shadowColor="#f59e0b"; cx2.shadowBlur=12; cx2.fill(); cx2.shadowBlur=0;
+  }
+  cx2.restore();
+
+  // sphere radius from VRAM
+  const cr = R*(0.13 + 0.25*M.vram);
+
+  // ---- Speculative ghost/echo rings: brightness = acceptance, ring count = mean len
+  cx2.save(); cx2.globalAlpha = emph("draft")*dim;
+  const echoes = clamp(Math.round(M.meanLen),1,5);
+  for(let i=0;i<echoes;i++){
+    const u = (PH.echo + i/echoes)%1;
+    const rr = cr*1.08 + u*R*0.30;
+    cx2.beginPath(); cx2.arc(X,Y,rr,0,TAU);
+    cx2.strokeStyle = "rgba(244,244,255,"+((0.08+0.6*M.accept)*(1-u))+")";
+    cx2.lineWidth = 1+1.5*M.accept; cx2.setLineDash([3,5]); cx2.stroke(); cx2.setLineDash([]);
+  }
+  cx2.restore();
+
+  // ---- Inner orbiting nodes / ring: speed + arc energy = GPU power / limit
+  cx2.save(); cx2.globalAlpha = emph("power")*dim;
+  const rOrb = R*0.43;
+  cx2.beginPath(); cx2.arc(X,Y,rOrb,0,TAU); cx2.strokeStyle="rgba(255,255,255,.08)"; cx2.lineWidth=1; cx2.stroke();
+  for(let i=0;i<3;i++){
+    const a = PH.orbit + i*TAU/3;
+    // trailing arc energy behind each node, length grows with power
+    const trail = 0.25 + M.power*1.3;
+    arcSeg(X,Y,rOrb,a-trail,a,"rgba(52,211,153,"+(0.25+0.6*M.power)+")",2.2,8*M.power);
+    const nx=X+Math.cos(a)*rOrb, ny=Y+Math.sin(a)*rOrb;
+    cx2.beginPath(); cx2.arc(nx,ny,3.4,0,TAU); cx2.fillStyle="#ecfdf5"; cx2.shadowColor="#34d399"; cx2.shadowBlur=8+14*M.power; cx2.fill(); cx2.shadowBlur=0;
+  }
+  cx2.restore();
+
+  // ---- Core glow / bloom: GPU utilization %
+  cx2.save(); cx2.globalAlpha = emph("util")*dim;
+  const bloomR = cr*(1.6 + 2.2*M.util);
+  const bg = cx2.createRadialGradient(X,Y,cr*0.4,X,Y,bloomR);
+  bg.addColorStop(0, offline ? "rgba(107,114,128,.25)" : hsl(hue,95,60,0.12+0.62*M.util));
+  bg.addColorStop(0.45, offline ? "rgba(107,114,128,.08)" : hsl(hue,95,55,0.04+0.26*M.util));
+  bg.addColorStop(1, hsl(hue,95,55,0));
+  cx2.fillStyle=bg; cx2.beginPath(); cx2.arc(X,Y,bloomR,0,TAU); cx2.fill();
+  cx2.restore();
+
+  // ---- Core sphere: radius = VRAM %, heartbeat = prompt eval tok/s, hue = temperature
+  cx2.save(); cx2.globalAlpha = emph("vram") * (hoverKey==="hue"||hoverKey==="tok"||hoverKey===null?1:Math.max(emph("hue"),emph("tok"))) * dim;
+  const beat = Math.pow(0.5+0.5*Math.sin(PH.beat), 3);          // heartbeat shape
+  const pr2 = cr*(1 + (0.035 + 0.05*Math.min(M.pp,400)/400)*beat);
+  const cg = cx2.createRadialGradient(X-pr2*0.32,Y-pr2*0.32,pr2*0.08,X,Y,pr2);
+  cg.addColorStop(0,"#ffffff");
+  cg.addColorStop(0.32, offline ? "rgba(156,163,175,.95)" : hsl(hue,95,68,0.98));
+  cg.addColorStop(0.85, offline ? "rgba(75,85,99,.8)" : hsl(hue,90,45,0.85));
+  cg.addColorStop(1, hsl(hue,90,40,0.25));
+  cx2.beginPath(); cx2.arc(X,Y,pr2,0,TAU); cx2.fillStyle=cg;
+  cx2.shadowColor = offline ? "#6b7280" : hsl(hue,95,60); cx2.shadowBlur = 10 + 30*M.util; cx2.fill(); cx2.shadowBlur=0;
+  cx2.beginPath(); cx2.arc(X,Y,pr2,0,TAU); cx2.strokeStyle = hoverKey==="vram" ? "#fff" : "rgba(255,255,255,.35)"; cx2.lineWidth = hoverKey==="vram"?2:1; cx2.stroke();
+  cx2.restore();
+
+  // ---- Turn Token Tank geometry (bottom of the card)
+  const TT = (T && T.turn_tokens) || {};
+  const tank = layoutTank(w, h, coreH, TT, st);
+
+  // ---- Token pips: 1 mint comet per generated token, arcing from the core into the tank's fill head
+  cx2.save(); cx2.globalAlpha = emph("pips") * (hoverKey==="tank" ? 1 : 1);
+  if(hoverKey==="tank") cx2.globalAlpha = 1;
+  const pipStart = cr*1.02;
+  if(TOK.flash>0 && (hoverKey===null || hoverKey==="pips" || hoverKey==="tank")){
+    cx2.beginPath(); cx2.arc(X,Y,cr*1.06,0,TAU); cx2.strokeStyle="rgba(167,243,208,"+(0.7*TOK.flash)+")"; cx2.lineWidth=1.5; cx2.stroke();
+  }
+  for(const p of TOK.pips){
+    const u = p.age/p.life;
+    const ca=Math.cos(p.a), sa=Math.sin(p.a);
+    let hx, hy, tx, ty, fade = 1;
+    if(u < 0.28){
+      // brief outward burst from the core surface
+      const rr = pipStart + (u/0.28)*R*0.16;
+      hx=X+ca*rr; hy=Y+sa*rr;
+      tx=hx-ca*R*0.07; ty=hy-sa*R*0.07;
+    } else {
+      // curved flight to the fill head of the tank
+      const v = (u-0.28)/0.72, e = v*v*(3-2*v);
+      const sx = X+ca*(pipStart+R*0.16), sy = Y+sa*(pipStart+R*0.16);
+      const ex = tank.headX, ey = tank.barY + tank.barH/2;
+      const cxp = sx + (ex-sx)*0.15 + ca*R*0.25, cyp = Math.max(sy, Y + R*0.55) + (coreH - Y)*0.25;
+      const q = (t0)=>({x:(1-t0)*(1-t0)*sx + 2*(1-t0)*t0*cxp + t0*t0*ex, y:(1-t0)*(1-t0)*sy + 2*(1-t0)*t0*cyp + t0*t0*ey});
+      const P = q(e), P2 = q(Math.max(0, e-0.08));
+      hx=P.x; hy=P.y; tx=P2.x; ty=P2.y;
+      if(v > 0.92 && !p.landed){ p.landed = true; TANK.impacts.push({x:ex, age:0}); if(TANK.impacts.length>30) TANK.impacts.shift(); TANK.bump = 1; }
+    }
+    const grad = cx2.createLinearGradient(tx,ty,hx,hy);
+    grad.addColorStop(0,"rgba(16,245,160,0)"); grad.addColorStop(1,"rgba(110,231,183,"+(0.9*fade)+")");
+    cx2.beginPath(); cx2.moveTo(tx,ty); cx2.lineTo(hx,hy); cx2.strokeStyle=grad; cx2.lineWidth=2; cx2.lineCap="round"; cx2.stroke();
+    const sz = 3.4 + ((hoverKey==="pips"||hoverKey==="tank")?1.2:0);
+    const ang = Math.atan2(hy-ty, hx-tx);
+    cx2.save(); cx2.translate(hx,hy); cx2.rotate(ang);
+    cx2.beginPath(); cx2.moveTo(sz*1.25,0); cx2.lineTo(0,sz*0.75); cx2.lineTo(-sz*1.25,0); cx2.lineTo(0,-sz*0.75); cx2.closePath();
+    cx2.fillStyle="rgba(236,253,245,"+fade+")"; cx2.shadowColor="#34d399"; cx2.shadowBlur=10; cx2.fill(); cx2.shadowBlur=0;
+    cx2.restore();
+  }
+  cx2.restore();
+
+  drawTank(tank, dt, TT, st);
+
+  // hover halo marker for ring-type elements
+  if(hoverKey){
+    const rr = {fan:rFan, ram:rRam, ctx:rKv, state:rState, power:rOrb}[hoverKey];
+    if(rr){ cx2.beginPath(); cx2.arc(X,Y,rr,0,TAU); cx2.strokeStyle="rgba(255,255,255,.35)"; cx2.lineWidth=1; cx2.setLineDash([2,4]); cx2.stroke(); cx2.setLineDash([]); }
+  }
+  updateLegend(t);
+  requestAnimationFrame(drawCore);
+}
+requestAnimationFrame(drawCore);
+
+
+// ---------- turn token tank ----------
+const TANK = {impacts:[], bump:0, fill:0, shown:0};
+const CAT = {think:"#a855f7", tool:"#22d3ee", text:"#34d399", doubt:"#f59e0b"};
+function rrect(x,y,w,h,r){ r=Math.min(r,h/2,w/2); cx2.beginPath(); cx2.moveTo(x+r,y); cx2.arcTo(x+w,y,x+w,y+h,r); cx2.arcTo(x+w,y+h,x,y+h,r); cx2.arcTo(x,y+h,x,y,r); cx2.arcTo(x,y,x+w,y,r); cx2.closePath(); }
+function layoutTank(w, h, coreH, TT, st){
+  const histW = 86, gap = 12, padX = 6;
+  const barX = padX, barW = Math.max(80, w - padX*2 - histW - gap);
+  const barH = 18;
+  const top = coreH + 4;
+  const barY = top + 20;
+  const live = !!(TT.live_active && (TT.live_n_gen||0) > 0);
+  const limit = TT.watchdog_limit || 8000;
+  const n = TT.live_n_gen || 0;
+  const scale = Math.max(2000, limit, Math.ceil(n/1000)*1000);
+  let headFrac;
+  if(live) headFrac = Math.min(1, n/scale);
+  else {
+    const lt = TT.last_turn;
+    headFrac = lt && lt.total_tok ? 1 : 0;
+  }
+  return {w, h, top, barX, barY, barW, barH, histX: barX + barW + gap, histW, live, limit, scale, n,
+          headX: barX + barW*headFrac, headFrac, coreH};
+}
+function liveColor(n){
+  if(n >= 8000) return ["#fb3b5c", "#fda4af"];
+  if(n >= 5000) return ["#f59e0b", "#fde68a"];
+  return ["#22d3ee", "#6ee7b7"];
+}
+function drawTank(t, dt, TT, st){
+  const hi = hoverKey==="tank";
+  cx2.save();
+  cx2.globalAlpha = hoverKey && !hi && hoverKey!=="pips" ? 0.35 : 1;
+  // divider glow line
+  cx2.beginPath(); cx2.moveTo(4, t.coreH+1); cx2.lineTo(t.w-4, t.coreH+1);
+  cx2.strokeStyle="rgba(120,180,255,.12)"; cx2.lineWidth=1; cx2.stroke();
+
+  const lt = TT.last_turn;
+  // header labels
+  cx2.font = "600 10px Segoe UI, sans-serif"; cx2.textBaseline = "middle";
+  cx2.fillStyle = "#7c8db5"; cx2.textAlign = "left";
+  cx2.fillText(t.live ? "TURN TOKEN TANK · IN FLIGHT" : "TURN TOKEN TANK · LAST COMPLETED TURN", t.barX, t.top + 9);
+  cx2.textAlign = "right";
+  cx2.font = "800 13px Segoe UI, sans-serif";
+  if(t.live){
+    TANK.shown += (t.n - TANK.shown) * (1 - Math.exp(-dt*6));
+    const [c1] = liveColor(t.n);
+    cx2.fillStyle = c1; cx2.shadowColor = c1; cx2.shadowBlur = 8 + 8*TANK.bump;
+    cx2.fillText(fmt(Math.round(TANK.shown)) + " tok", t.barX + t.barW, t.top + 9);
+  } else {
+    TANK.shown = 0;
+    cx2.fillStyle = "#dbeafe";
+    cx2.fillText(lt ? fmt(lt.total_tok) + " tok" : "—", t.barX + t.barW, t.top + 9);
+  }
+  cx2.shadowBlur = 0;
+
+  // tank body
+  rrect(t.barX, t.barY, t.barW, t.barH, 6);
+  cx2.fillStyle = "rgba(255,255,255,.05)"; cx2.fill();
+  cx2.save(); rrect(t.barX, t.barY, t.barW, t.barH, 6); cx2.clip();
+  if(t.live){
+    const target = t.headFrac;
+    TANK.fill += (target - TANK.fill) * (1 - Math.exp(-dt*5));
+    if(TANK.fill > target + 0.001 && target < 0.05) TANK.fill = target;
+    const fw = t.barW * TANK.fill;
+    const [c1, c2] = liveColor(t.n);
+    const g = cx2.createLinearGradient(t.barX, 0, t.barX + t.barW, 0);
+    g.addColorStop(0, c1); g.addColorStop(1, c2);
+    cx2.fillStyle = g; cx2.shadowColor = c1; cx2.shadowBlur = 12 + 10*TANK.bump;
+    cx2.fillRect(t.barX, t.barY, fw, t.barH);
+    cx2.shadowBlur = 0;
+    // moving sheen
+    const sh = ((performance.now()/1000) * 0.35) % 1;
+    const sx = t.barX + fw * sh;
+    const sg = cx2.createLinearGradient(sx-18, 0, sx+18, 0);
+    sg.addColorStop(0, "rgba(255,255,255,0)"); sg.addColorStop(.5, "rgba(255,255,255,.28)"); sg.addColorStop(1, "rgba(255,255,255,0)");
+    cx2.fillStyle = sg; cx2.fillRect(sx-18, t.barY, 36, t.barH);
+    // fill head
+    if(fw > 1){ cx2.fillStyle = "rgba(255,255,255,.95)"; cx2.shadowColor = c2; cx2.shadowBlur = 10; cx2.fillRect(t.barX + fw - 2, t.barY, 2.5, t.barH); cx2.shadowBlur = 0; }
+    t.headX = t.barX + fw;
+  } else if(lt && lt.total_tok) {
+    const tot = lt.total_tok || 1;
+    let x = t.barX;
+    for(const [k, key] of [["thinking_tok","think"],["tool_tok","tool"],["text_tok","text"]]){
+      const ww = t.barW * (lt[k]||0) / tot;
+      if(ww > 0){
+        cx2.fillStyle = CAT[key]; cx2.shadowColor = CAT[key]; cx2.shadowBlur = 8;
+        cx2.fillRect(x, t.barY, ww, t.barH); cx2.shadowBlur = 0;
+        if(ww > 34){ cx2.fillStyle = "rgba(4,6,13,.85)"; cx2.font = "700 10px Segoe UI, sans-serif"; cx2.textAlign = "center"; cx2.fillText(fmt(lt[k]), x + ww/2, t.barY + t.barH/2 + .5); }
+      }
+      x += ww;
+    }
+    t.headX = t.barX + t.barW;
+  }
+  cx2.restore();
+  rrect(t.barX, t.barY, t.barW, t.barH, 6);
+  cx2.strokeStyle = hi ? "rgba(255,255,255,.7)" : "rgba(120,180,255,.28)"; cx2.lineWidth = 1; cx2.stroke();
+
+  // watchdog tick
+  if(t.live || true){
+    const wx = t.barX + t.barW * Math.min(1, t.limit / t.scale);
+    if(t.limit / t.scale <= 1){
+      cx2.beginPath(); cx2.moveTo(wx, t.barY - 4); cx2.lineTo(wx, t.barY + t.barH + 4);
+      cx2.strokeStyle = "rgba(251,59,92,.85)"; cx2.lineWidth = 1.5; cx2.setLineDash([3,2]); cx2.stroke(); cx2.setLineDash([]);
+      cx2.fillStyle = "rgba(253,164,175,.9)"; cx2.font = "700 9px Segoe UI, sans-serif"; cx2.textAlign = "center";
+      cx2.fillText((t.limit/1000) + "K", wx, t.barY + t.barH + 11);
+    }
+  }
+  // scale labels (live only)
+  if(t.live){
+    cx2.fillStyle = "#7c8db5"; cx2.font = "600 9px Segoe UI, sans-serif"; cx2.textAlign = "left";
+    cx2.fillText("0", t.barX, t.barY + t.barH + 11);
+    cx2.textAlign = "right";
+    cx2.fillText(fmt(t.scale), t.barX + t.barW, t.barY + t.barH + 11);
+  }
+
+  // impact flares at fill head
+  for(const im of TANK.impacts){
+    im.age += dt;
+    const u = im.age / 0.45;
+    if(u >= 1) continue;
+    const ix = t.live ? t.headX : im.x, iy = t.barY + t.barH/2;
+    cx2.beginPath(); cx2.arc(ix, iy, 3 + u*14, 0, TAU);
+    cx2.strokeStyle = "rgba(167,243,208," + (0.8*(1-u)) + ")"; cx2.lineWidth = 1.5; cx2.stroke();
+    for(let k=0;k<4;k++){
+      const a = k*Math.PI/2 + 0.6, d = 4 + u*12;
+      cx2.beginPath(); cx2.arc(ix + Math.cos(a)*d, iy + Math.sin(a)*d*0.6, 1.2*(1-u)+0.3, 0, TAU);
+      cx2.fillStyle = "rgba(236,253,245," + (1-u) + ")"; cx2.fill();
+    }
+  }
+  TANK.impacts = TANK.impacts.filter(i => i.age < 0.45);
+  TANK.bump = Math.max(0, TANK.bump - dt*4);
+
+  // last-8 mini stacked bars
+  const rt = TT.recent_turns || [];
+  cx2.fillStyle = "#7c8db5"; cx2.font = "600 9px Segoe UI, sans-serif"; cx2.textAlign = "left";
+  cx2.fillText("LAST " + (rt.length || 8) + " TURNS", t.histX, t.top + 9);
+  const slots = 8, bw = (t.histW - (slots-1)*3) / slots, bh = t.barH + 8, by = t.barY - 4;
+  const maxTot = Math.max(1, ...rt.map(r => r.total_tok||0));
+  for(let i=0;i<slots;i++){
+    const x = t.histX + i*(bw+3);
+    rrect(x, by, bw, bh, 2); cx2.fillStyle = "rgba(255,255,255,.04)"; cx2.fill();
+    const idx = rt.length - slots + i;
+    if(idx < 0) continue;
+    const r = rt[idx], tot = r.total_tok || 0;
+    const hh = bh * Math.max(0.06, tot / maxTot);
+    let y = by + bh;
+    for(const [k, key] of [["thinking_tok","think"],["tool_tok","tool"],["text_tok","text"]]){
+      const seg = tot ? hh * (r[k]||0) / tot : 0;
+      if(seg > 0){ y -= seg; cx2.fillStyle = CAT[key]; cx2.fillRect(x+1, y, bw-2, seg); }
+    }
+    if(r.doubt_hits > 0){ cx2.fillStyle = CAT.doubt; cx2.fillRect(x, by - 3, bw, 2); }
+    if(i === slots-1){ cx2.strokeStyle = "rgba(255,255,255,.45)"; cx2.lineWidth = 1; rrect(x, by, bw, bh, 2); cx2.stroke(); }
+  }
+  cx2.restore();
+  updateTankMeta(TT, t.live);
+}
+
+let lastTankSig = "";
+function updateTankMeta(TT, live){
+  const lt = TT.last_turn, ss = TT.session_totals || {};
+  const sig = JSON.stringify([live, TT.live_n_gen, lt, ss]);
+  if(sig === lastTankSig) return; lastTankSig = sig;
+  const pct = (v, tot) => tot ? Math.round((v||0)/tot*100) + "%" : "0%";
+  let html = "";
+  if(lt){
+    const tot = lt.total_tok || 0;
+    html += '<span class="tp think"><i style="background:'+CAT.think+'"></i>Thinking <b>' + fmt(lt.thinking_tok) + '</b> · ' + pct(lt.thinking_tok, tot) + '</span>';
+    html += '<span class="tp tool"><i style="background:'+CAT.tool+'"></i>Tool calls <b>' + fmt(lt.tool_tok) + '</b> · ' + pct(lt.tool_tok, tot) + '</span>';
+    html += '<span class="tp text"><i style="background:'+CAT.text+'"></i>Response <b>' + fmt(lt.text_tok) + '</b> · ' + pct(lt.text_tok, tot) + '</span>';
+    if(lt.doubt_hits > 0) html += '<span class="tp doubt"><i style="background:'+CAT.doubt+'"></i><b>' + lt.doubt_hits + '×</b> wait/hmm</span>';
+  } else {
+    html = '<span class="tp">no completed Cline turns yet</span>';
+  }
+  if(live) html = '<span class="tp live"><i style="background:#38bdf8"></i>In flight <b>' + fmt(TT.live_n_gen) + '</b> tok' + (TT.live_task_id!=null ? ' · task ' + TT.live_task_id : '') + '</span>' + html;
+  $("tankPills").innerHTML = html;
+  $("tankSess").innerHTML = ss.turns ? 'Session <b>' + fmt(ss.turns) + '</b> turns · <b>' + fmt(ss.total_tok) + '</b> tok<br>thinking ' + pct(ss.thinking_tok, ss.total_tok) + ' · tools ' + pct(ss.tool_tok, ss.total_tok) + ' · response ' + pct(ss.text_tok, ss.total_tok) : "";
+}
+
+// ---------- neural core legend ----------
+const LEGEND = [
+  {key:"vram", sw:"#e0f2fe", el:"Sphere size", metric:"VRAM used"},
+  {key:"util", sw:"radial-gradient(circle,#fff,#22d3ee 40%,transparent 75%)", el:"Glow / bloom", metric:"GPU utilization"},
+  {key:"hue", sw:"linear-gradient(90deg,#2dd4bf,#3b82f6,#f59e0b,#ef4444)", el:"Sphere hue", metric:"GPU temperature"},
+  {key:"tok", sw:"#a5f3fc", el:"Heartbeat speed", metric:"Prompt eval speed"},
+  {key:"pips", sw:"radial-gradient(circle,#ffffff,#6ee7b7 55%,#059669)", el:"Token pips (1 spark = 1 token)", metric:"Each generated token"},
+  {key:"power", sw:"#34d399", el:"Inner orbit speed", metric:"GPU power / limit"},
+  {key:"ctx", sw:"#c084fc", el:"Outer arc 1 (inner)", metric:"KV context fill"},
+  {key:"ram", sw:"linear-gradient(90deg,#fbbf24 40%,#60a5fa 40%)", el:"Outer arc 2", metric:"System RAM used"},
+  {key:"cpu", sw:"#7dd3fc", el:"Synapse filaments", metric:"System CPU"},
+  {key:"llamaCpu", sw:"#fbbf24", el:"Golden MoE pulses", metric:"llama-server CPU"},
+  {key:"draft", sw:"repeating-linear-gradient(90deg,#f4f4ff 0 3px,transparent 3px 6px)", el:"Echo rings", metric:"MTP draft accept"},
+  {key:"fan", sw:"#94c5ff", el:"Cooling tick ring", metric:"GPU fan speed"},
+  {key:"state", sw:"conic-gradient(#10f5a0,#a855f7,#22d3ee,#fb3b5c,#10f5a0)", el:"State ring / aura", metric:"Server state"},
+  {key:"tank", sw:"linear-gradient(90deg,#a855f7 0 45%,#22d3ee 45% 75%,#34d399 75%)", el:"Token stream → bar", metric:"Per-turn token tank (Thinking / Tools / Response)"},
+];
+(function buildLegend(){
+  const box = $("coreLegend"); if(!box) return;
+  box.innerHTML = LEGEND.map(l => '<div class="lg" data-k="'+l.key+'"><i style="background:'+l.sw+'"></i><span class="el">'+l.el+'</span><span class="mt">'+l.metric+'</span><b id="lg_'+l.key+'">—</b></div>').join("");
+  box.querySelectorAll(".lg").forEach(d => {
+    d.addEventListener("mouseenter", ()=>{ hoverKey = d.dataset.k; d.classList.add("hov"); });
+    d.addEventListener("mouseleave", ()=>{ hoverKey = null; d.classList.remove("hov"); });
+  });
+})();
+let lastLegendSig = "";
+function updateLegend(t){
+  const {g, L, S, pr, ll} = t.raw;
+  const pct = v => fmt(v*100,0) + "%";
+  const vals = {
+    vram: g.vram_used!=null ? fmt(g.vram_used) + " MiB · " + pct(t.vram) : "—",
+    util: g.util!=null ? fmt(g.util) + " %" : "—",
+    hue: t.temp!=null ? fmt(t.temp,0) + " °C" : "—",
+    tok: L.prompt_eval ? fmt(t.pp,1) + " tok/s" : "—",
+    pips: t.state==="GENERATING" && t.tok>0 ? fmt(t.tok,1) + " tok/s · " + fmt(TOK.total) + " fired" : "idle · 0 tok/s",
+    power: g.power!=null ? fmt(g.power,0) + " / " + fmt(g.power_limit,0) + " W · " + pct(t.power) : "—",
+    ctx: L.ctx_used!=null && pr.n_ctx ? fmt(L.ctx_used) + " / " + fmt(pr.n_ctx) + " · " + pct(t.ctx) : (pr.n_ctx ? "0 / " + fmt(pr.n_ctx) : "—"),
+    ram: S.ram_used_gb!=null ? fmt(S.ram_used_gb,1) + " / " + fmt(S.ram_total_gb,1) + " GB · " + pct(t.ram) + (ll!=null ? " (llama " + fmt(ll,1) + ")" : "") : "—",
+    cpu: S.cpu_pct!=null ? fmt(S.cpu_pct,0) + " %" : "—",
+    llamaCpu: S.llama_cpu_pct!=null ? fmt(S.llama_cpu_pct,1) + " %" : "—",
+    draft: L.draft ? fmt(L.draft.acceptance*100,1) + " % · len " + fmt(L.draft.mean_len,2) : "—",
+    fan: g.fan!=null ? fmt(g.fan) + " %" : "—",
+    state: (LABEL[t.state] || t.state),
+  };
+  const TT = (T && T.turn_tokens) || {};
+  vals.tank = TT.live_active && TT.live_n_gen ? fmt(TT.live_n_gen) + " tok in flight" : (TT.last_turn ? fmt(TT.last_turn.total_tok) + " tok last turn" : "—");
+  const sig = JSON.stringify(vals); if(sig===lastLegendSig) return; lastLegendSig = sig;
+  for(const key of Object.keys(vals)){ const e = $("lg_"+key); if(e){ e.textContent = vals[key]; if(key==="state") e.style.color = STATE_COL[t.state] || ""; } }
+}
+
+
+// ---------- legend popup ----------
+(function(){
+  const pop = $("legendPop"), btn = $("coreKeyBtn"), head = $("legendPopHead");
+  if(!pop || !btn) return;
+  let moved = false;
+  function place(){
+    if(moved) return;
+    const card = btn.closest(".card").getBoundingClientRect();
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let left = card.right + 10;
+    if(left + pw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - pw - 8);
+    let top = Math.max(8, Math.min(card.top, window.innerHeight - ph - 8));
+    pop.style.left = left + "px"; pop.style.top = top + "px";
+  }
+  function open(){ pop.classList.add("open"); btn.classList.add("on"); btn.setAttribute("aria-expanded","true"); place(); }
+  function close(){ pop.classList.remove("open"); btn.classList.remove("on"); btn.setAttribute("aria-expanded","false"); hoverKey = null; }
+  btn.addEventListener("click", e => { e.stopPropagation(); pop.classList.contains("open") ? close() : open(); });
+  $("legendPopClose").addEventListener("click", close);
+  document.addEventListener("keydown", e => { if(e.key === "Escape" && pop.classList.contains("open")) close(); });
+  document.addEventListener("pointerdown", e => {
+    if(!pop.classList.contains("open")) return;
+    if(pop.contains(e.target) || btn.contains(e.target)) return;
+    close();
+  });
+  window.addEventListener("resize", () => { if(pop.classList.contains("open")){ moved = false; place(); } });
+  // drag by header
+  let drag = null;
+  head.addEventListener("pointerdown", e => {
+    if(e.target.closest(".popClose")) return;
+    const r = pop.getBoundingClientRect();
+    drag = {dx:e.clientX-r.left, dy:e.clientY-r.top};
+    head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener("pointermove", e => {
+    if(!drag) return;
+    moved = true;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    pop.style.left = Math.max(0, Math.min(window.innerWidth - pw, e.clientX - drag.dx)) + "px";
+    pop.style.top = Math.max(0, Math.min(window.innerHeight - ph, e.clientY - drag.dy)) + "px";
+  });
+  const end = () => { drag = null; };
+  head.addEventListener("pointerup", end); head.addEventListener("pointercancel", end);
+})();
+
+// ---------- charts ----------
+function drawChart(c, series, opts){
+  const [w,h] = fitCanvas(c); const ctx = c.getContext("2d");
+  ctx.clearRect(0,0,w,h);
+  const padL=38, padR=8, padT=10, padB=18, W=w-padL-padR, H=h-padT-padB;
+  let max = opts.max || 1;
+  if(!opts.max){ for(const s of series) for(const v of s.data) if(v!=null && v>max) max=v; max = Math.ceil(max*1.15/5)*5 || 1; }
+  ctx.strokeStyle="rgba(255,255,255,.06)"; ctx.fillStyle="#7c8db5"; ctx.font="10px Segoe UI, sans-serif"; ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){const y=padT+H*i/4;ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(w-padR,y);ctx.stroke();ctx.fillText(fmt(max*(1-i/4)),4,y+3);}
+  const n = Math.max(2, opts.n||120);
+  for(let i=0;i<=6;i++){const x=padL+W*i/6;ctx.beginPath();ctx.moveTo(x,padT);ctx.lineTo(x,padT+H);ctx.stroke();}
+  ctx.fillText("-"+(n-1)+"s",padL,h-4); ctx.fillText("now",w-padR-20,h-4);
+  for(const s of series){
+    const data = s.data; if(!data.length) continue;
+    const pts = data.map((v,i)=>[padL + W*(1 - (data.length-1-i)/(n-1)), padT + H*(1 - Math.max(0,Math.min(max, v||0))/max)]);
+    const g = ctx.createLinearGradient(0,padT,0,padT+H); g.addColorStop(0,hexA(s.color,0.38)); g.addColorStop(1,hexA(s.color,0.0));
+    ctx.beginPath(); ctx.moveTo(pts[0][0],padT+H); pts.forEach(p=>ctx.lineTo(p[0],p[1])); ctx.lineTo(pts[pts.length-1][0],padT+H); ctx.closePath(); ctx.fillStyle=g; ctx.fill();
+    ctx.beginPath(); pts.forEach((p,i)=> i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+    ctx.strokeStyle=s.color; ctx.lineWidth=2; ctx.shadowColor=s.color; ctx.shadowBlur=10; ctx.stroke(); ctx.shadowBlur=0;
+    const lp = pts[pts.length-1]; ctx.beginPath(); ctx.arc(lp[0],lp[1],3.5,0,Math.PI*2); ctx.fillStyle="#fff"; ctx.shadowColor=s.color; ctx.shadowBlur=12; ctx.fill(); ctx.shadowBlur=0;
+  }
+}
+function renderCharts(){
+  if(T && T.history){
+    const H = T.history;
+    drawChart($("chartTok"), [{data:H.map(h=>h.tok_s), color:accent()}], {n:120});
+    const vt = (T.gpu && T.gpu.vram_total) || 12282;
+    drawChart($("chartGpu"), [
+      {data:H.map(h=>h.gpu_util), color:"#10f5a0"},
+      {data:H.map(h=>h.vram_used==null?null:h.vram_used/vt*100), color:"#a855f7"},
+      {data:H.map(h=>h.temp), color:"#fbbf24"}], {n:120, max:100});
+  }
+  requestAnimationFrame(renderCharts);
+}
+requestAnimationFrame(renderCharts);
+
+// ---------- logs ----------
+function classify(l){
+  if(/^\S+\s+E\s|\berror\b|failed/i.test(l)) return "l-err";
+  if(/^\S+\s+W\s|\bwarn/i.test(l)) return "l-warn";
+  if(/prompt eval time/.test(l)) return "l-pp";
+  if(/n_gen\s*=|eval time|draft acceptance/.test(l)) return "l-time";
+  if(/slot|srv|launch|release/.test(l)) return "l-slot";
+  return "l-norm";
+}
+function renderLogs(){
+  if(!T || !T.logs) return;
+  const f = $("filter").value.trim().toLowerCase();
+  const lines = T.logs.filter(l => !f || l.toLowerCase().includes(f));
+  const sig = lines.join("\n");
+  if(sig === lastLogSig) return;
+  const box = $("log"); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+  const prev = new Set(lastLogSig.split("\n"));
+  box.innerHTML = "";
+  for(const l of lines){const d=document.createElement("div"); d.className=classify(l); d.textContent=l; if(prev.has(l)) d.style.animation="none"; box.appendChild(d);}
+  lastLogSig = sig;
+  if(!paused && atBottom) box.scrollTop = box.scrollHeight;
+}
+$("pauseBtn").onclick = () => { paused = !paused; $("pauseBtn").textContent = paused ? "PAUSED" : "AUTO-SCROLL"; $("pauseBtn").classList.toggle("on", !paused); if(!paused){const b=$("log"); b.scrollTop=b.scrollHeight;} };
+$("filter").oninput = () => { lastLogSig = ""; renderLogs(); };
+
+
+// ---------- CPU & system RAM offload ----------
+const esc = t => String(t==null?"":t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const gib = mib => (mib==null||isNaN(mib)) ? "—" : (mib/1024).toFixed(2) + " GiB";
+const mibf = mib => (mib==null||isNaN(mib)) ? "—" : fmt(mib,0) + " MiB";
+function renderOffload(d){
+  const S = d.system || {}, O = d.offload || {}, g = d.gpu || {}, P = d.process || {};
+  $("coresTxt").textContent = S.logical_cores ? S.logical_cores + " logical cores" : "";
+  $("sysCpu").textContent = fmt(S.cpu_pct,0);
+  $("sysCpuBar").style.width = (S.cpu_pct||0) + "%";
+  $("llCpu").textContent = fmt(S.llama_cpu_pct,1);
+  $("llCpuBar").style.width = Math.min(100,(S.llama_cpu_pct||0)*4) + "%";
+  const thr = O.threads ?? O.log_threads;
+  $("llThr").textContent = (P.running ? "PID " + P.pid : "not running") + (thr ? " · " + thr + " threads" + (O.threads_batch ? " / batch " + O.threads_batch : "") : "") + (S.logical_cores ? " · of " + S.logical_cores + " cores" : "");
+  $("ramUsed").textContent = fmt(S.ram_used_gb,1);
+  $("ramTot").textContent = S.ram_total_gb!=null ? "/ " + fmt(S.ram_total_gb,1) + " GB" : "";
+  $("ramLoad").textContent = S.ram_load_pct!=null ? S.ram_load_pct + " % load" : "";
+  const tot = S.ram_total_gb || 0, ll = S.llama_rss_gb ?? P.ram_gb ?? 0;
+  const other = Math.max(0, (S.ram_used_gb||0) - ll);
+  $("ramSysBar").style.width = tot ? (other/tot*100) + "%" : "0";
+  $("ramLlBar").style.width = tot ? Math.min(100, ll/tot*100) + "%" : "0";
+  $("ramDetail").innerHTML = '<i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#60a5fa;margin-right:4px"></i>other ' + fmt(other,1) + ' GB · <i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:#fbbf24;margin-right:4px"></i>llama WS ' + fmt(ll,1) + ' GB · free ' + fmt(S.ram_avail_gb,1) + ' GB';
+  $("llMem").textContent = "llama-server: working set " + fmt(S.llama_rss_gb ?? P.ram_gb,2) + " GB · private commit " + fmt(S.llama_private_gb,2) + " GB" + (S.llama_peak_rss_gb!=null ? " · peak WS " + fmt(S.llama_peak_rss_gb,2) + " GB" : "");
+
+  $("modelSizeTxt").textContent = O.model_file_mib ? "GGUF " + gib(O.model_file_mib) + (O.model_files && O.model_files.length>1 ? " (" + O.model_files.length + " shards)" : "") : "";
+  const bar = $("splitBar"), leg = $("splitLegend");
+  let rows = "";
+  if(O.buffers_logged){
+    const gm = O.gpu_model_mib||0, cm = O.cpu_model_mib||0, t = gm+cm || 1;
+    bar.innerHTML = '<span class="gpu" style="width:'+(gm/t*100)+'%">GPU '+Math.round(gm/t*100)+'%</span><span class="cpum" style="width:'+(cm/t*100)+'%">RAM '+Math.round(cm/t*100)+'%</span>';
+    leg.innerHTML = '<span><i style="background:#10f5a0"></i>GPU weights ' + gib(gm) + '</span><span><i style="background:#f59e0b"></i>CPU/RAM weights ' + gib(cm) + '</span>';
+    rows = "<tr><th>BACKEND</th><th>MODEL</th><th>KV</th><th>COMPUTE</th><th>TOTAL</th></tr>";
+    const bb = O.by_backend || {};
+    for(const k of Object.keys(bb)){
+      const e = bb[k], gpu = /^(CUDA|ROCm|Vulkan|SYCL|Metal|MUSA)/i.test(k) && !/host|mapped/i.test(k);
+      rows += '<tr><td class="'+(gpu?"g":"c")+'">'+esc(k)+(gpu?" (GPU)":" (RAM)")+'</td><td>'+fmt(e.model,0)+'</td><td>'+fmt(e.kv,0)+'</td><td>'+fmt(e.compute,0)+'</td><td>'+fmt(e.total,0)+'</td></tr>';
+    }
+    $("offNote").textContent = "MiB per backend, parsed from llama-server.log startup. GPU total " + mibf(O.gpu_total_mib) + " · CPU/RAM total " + mibf(O.cpu_total_mib) + ".";
+    $("offSrc").textContent = "from llama-server.log buffers";
+  } else {
+    const mf = O.model_file_mib, vu = g.vram_used;
+    if(vu!=null && g.vram_total){
+      bar.innerHTML = '<span class="gpu" style="width:'+(vu/g.vram_total*100)+'%">VRAM '+Math.round(vu/g.vram_total*100)+'%</span>';
+    } else bar.innerHTML = '<span style="color:var(--muted);font-size:11px;padding-left:8px">no buffer breakdown logged</span>';
+    leg.innerHTML = '<span><i style="background:#10f5a0"></i>VRAM in use ' + (vu!=null? gib(vu) : "—") + ' / ' + (g.vram_total!=null? gib(g.vram_total) : "—") + '</span>'
+      + '<span><i style="background:#f59e0b"></i>llama RAM working set ' + fmt(S.llama_rss_gb ?? P.ram_gb,2) + ' GB</span>'
+      + (O.moe_cache_mib ? '<span><i style="background:#22d3ee"></i>MoE GPU cache ≤ ' + mibf(O.moe_cache_mib) + '</span>' : '');
+    rows = "<tr><th>COMPONENT</th><th>PLACEMENT</th><th>SIZE</th></tr>"
+      + '<tr><td>Model weights (GGUF on disk)</td><td>' + (O.load_mode==="mmap" ? "mmap" : esc(O.load_mode||"—")) + '</td><td>' + (mf? mibf(mf) : "—") + '</td></tr>'
+      + (O.mmproj_mib ? '<tr><td>Vision projector (mmproj)</td><td class="g">GPU</td><td>' + mibf(O.mmproj_mib) + '</td></tr>' : '')
+      + '<tr><td>MoE expert weights</td><td class="c">' + (O.cpu_moe ? "system RAM (--cpu-moe)" : (O.n_cpu_moe ? "first "+O.n_cpu_moe+" layers CPU" : "GPU")) + '</td><td>' + (O.moe_cache_mib ? "cache " + mibf(O.moe_cache_mib) + " on GPU" : "—") + '</td></tr>'
+      + ((O.tensor_overrides||[]).length ? '<tr><td>Tensor overrides</td><td class="c">' + esc(O.tensor_overrides.join(", ")) + '</td><td>—</td></tr>' : '')
+      + '<tr><td>KV cache ' + esc((O.kv_k||"?") + "/" + (O.kv_v||"?")) + ' · ctx ' + fmt(O.n_ctx) + '</td><td class="g">GPU</td><td>—</td></tr>'
+      + '<tr><td>llama-server private commit</td><td class="c">system RAM</td><td>' + (S.llama_private_gb!=null ? fmt(S.llama_private_gb,2) + " GiB" : "—") + '</td></tr>';
+    $("offNote").textContent = O.note || (O.error ? "offload parse error: " + O.error : "");
+    $("offSrc").textContent = "flags + live memory (log verbosity " + (O.log_verbosity ?? "?") + ")";
+  }
+  $("bkTable").innerHTML = rows;
+  $("layerTxt").textContent = O.offloaded_layers!=null ? "offloaded " + O.offloaded_layers + "/" + O.n_layers + " layers" : (O.ngl!=null ? "-ngl " + O.ngl : "");
+  const rules = O.rules || [];
+  $("ruleChips").innerHTML = rules.length ? rules.map(r => '<div class="chip ' + (r.where==="cpu"?"cpu":"gpu") + '"><b>' + esc(r.tag) + '</b><span>' + esc(r.text) + '</span></div>').join("") : '<span style="color:var(--muted);font-size:12px">no offload rules found</span>';
+  $("warnNote").textContent = O.mmap_override_warning ? "llama.cpp warning: tensor overrides to CPU are used with mmap enabled (suggests --load-mode none for better performance)." : "";
+}
+
+// ---------- telemetry ----------
+const LABEL = {IDLE:"IDLE",PROMPT_EVAL:"PROMPT EVAL",GENERATING:"GENERATING",OFFLINE:"OFFLINE",STARTING:"STARTING"};
+function apply(d){
+  T = d;
+  const st = d.state || "OFFLINE";
+  document.body.className = "st-" + st;
+  const g = d.gpu || {}, L = d.llama || {}, P = d.process || {};
+  const vt = g.vram_total || 12282;
+  const low = g.ok && g.vram_free != null && g.vram_free < 600;
+  if(low) document.body.classList.add("lowvram");
+  $("vramAlert").classList.toggle("on", !!low);
+  $("stateText").textContent = LABEL[st] || st;
+  $("stateDetail").textContent = (d.detail || "") + (low ? " · low VRAM" : "");
+  $("gaugeState").textContent = LABEL[st] || st;
+  $("coreState").textContent = (LABEL[st]||st) + (L.task_id!=null && st!=="IDLE" ? " · TASK " + L.task_id : "");
+  const live = st==="GENERATING" ? (L.live_tok_s||0) : 0;
+  $("coreTok").textContent = fmt(live,1) + " tok/s";
+  $("tokNow").textContent = fmt(live,1) + " tok/s";
+
+  setGauge("tok", st==="GENERATING" ? (L.tg_3s ?? L.tg ?? 0) : 0, 60, 1);
+  setGauge("gpu", g.util, 100, 0);
+  setGauge("vram", g.vram_used, vt, 0);
+  setGauge("temp", g.temp, 100, 0);
+  const off = st==="OFFLINE"||st==="STARTING"; $("tgAvg").textContent = off ? "—" : fmt(L.tg,1); $("tg3").textContent = off ? "—" : fmt(L.tg_3s,1);
+  $("memUtil").textContent = fmt(g.mem_util) + " %";
+  $("vramTxt").textContent = fmt(g.vram_used) + " / " + fmt(vt) + " MiB";
+  $("vramHead").style.width = (g.vram_free!=null ? Math.max(0,g.vram_free/vt*100) : 0) + "%";
+  $("pwrTxt").textContent = fmt(g.power,0) + " / " + fmt(g.power_limit,0) + " W";
+  $("pwrBar").style.width = (g.power && g.power_limit ? g.power/g.power_limit*100 : 0) + "%";
+
+  const pr = L.props || {};
+  $("kModel").textContent = pr.model_alias || "—";
+  $("kCtx").textContent = (pr.model_ftype || "—") + " · " + fmt(pr.n_ctx);
+  $("modelSub").textContent = (pr.model_alias || "llama-server") + " · " + (g.name || "GPU") + " · Alienware-Ryzen";
+  $("kTask").textContent = L.task_id!=null ? L.task_id : "—";
+  $("kNgen").textContent = fmt(L.n_gen);
+  $("kCtxUsed").textContent = L.ctx_used!=null ? fmt(L.ctx_used) + " / " + fmt(pr.n_ctx) : "—";
+  $("kPP").textContent = L.prompt_eval ? fmt(L.prompt_eval.tokens) + " tok @ " + fmt(L.prompt_eval.tok_s,1) + " t/s" : "—";
+  $("kGE").textContent = L.gen_eval ? fmt(L.gen_eval.tokens) + " tok @ " + fmt(L.gen_eval.tok_s,1) + " t/s" : "—";
+  $("kDraft").textContent = L.draft ? fmt(L.draft.acceptance*100,1) + "% · len " + fmt(L.draft.mean_len,2) : "—";
+  const pp = L.prompt_progress;
+  $("ppWrap").style.display = pp ? "block" : "none";
+  if(pp){ const fresh = Math.max(0,(pp.total||0)-(pp.cached||0)); $("ppTxt").textContent = fmt(pp.processed) + " new / " + fmt(fresh) + " to eval (" + fmt(pp.cached) + " cached)";
+    $("ppBar").style.width = (fresh ? Math.min(100,(pp.processed||0)/fresh*100) : 100) + "%"; }
+
+  $("kProc").textContent = P.running ? ("PID " + P.pid + " · " + fmt(P.ram_gb,2) + " GB") : "not running";
+  $("kClk").textContent = fmt(g.clock_core) + " / " + fmt(g.clock_mem) + " MHz";
+  $("kFan").textContent = g.fan!=null ? fmt(g.fan) + " %" : "—";
+  $("kPwr").textContent = fmt(g.power,1) + " W (" + fmt(g.power && g.power_limit ? g.power/g.power_limit*100 : null) + "%)";
+
+  const rt = L.recent_tasks || [];
+  $("tasks").innerHTML = rt.length ? "<table><tr><th>TASK</th><th>PROMPT</th><th>PP t/s</th><th>GEN</th><th>TG t/s</th></tr>" + rt.slice().reverse().map(t=>"<tr><td>"+(t.task_id??"—")+"</td><td>"+fmt(t.prompt_tokens)+"</td><td>"+fmt(t.prompt_tok_s,1)+"</td><td>"+fmt(t.gen_tokens)+"</td><td>"+fmt(t.gen_tok_s,2)+"</td></tr>").join("") + "</table>" : "no completed tasks in log tail";
+  $("logAge").textContent = L.log_age_s!=null ? "· updated " + fmt(L.log_age_s,0) + "s ago" : (L.log_exists===false ? "· log not found" : "");
+  $("footR").textContent = "collect " + fmt(d.collect_ms,0) + " ms · history " + ((d.history||[]).length) + "/120 · log phase " + (L.phase_from_log||"—");
+  renderLogs();
+  try{ renderOffload(d); }catch(e){ console.error(e); }
+}
+async function poll(){
+  try{
+    const r = await fetch("/api/telemetry", {cache:"no-store"});
+    const d = await r.json();
+    conn = true; apply(d);
+    $("pollInfo").textContent = "telemetry 1 Hz · live";
+  }catch(e){
+    conn = false;
+    document.body.className = "st-OFFLINE";
+    $("stateText").textContent = "MONITOR OFFLINE";
+    $("stateDetail").textContent = "dashboard server not responding";
+    $("pollInfo").textContent = "reconnecting…";
+  }
+}
+setInterval(poll, 1000); poll();
+setInterval(()=>{ $("clk").textContent = new Date().toLocaleTimeString(); }, 500);
+})();
+</script>
+</body>
+</html>

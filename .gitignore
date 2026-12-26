@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.gguf
+*.log
+webhook.json
+ntfy.json
+runs/
+uploads/
+output*/
+hf-cache/
+u2net-cache/
+*.bak*

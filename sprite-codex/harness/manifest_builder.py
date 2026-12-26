@@ -1,0 +1,54 @@
+# -*- coding: utf-8 -*-
+"""Build a baker-compatible manifest JSON from normalized harness entries."""
+from __future__ import annotations
+
+import json
+
+from parser import VALID_CATEGORIES
+
+DEFAULT_STYLE = ("16-bit SNES pixel art, isolated sprite, centered on plain "
+                 "mid-grey background, crisp dark outline")
+DEFAULT_NEGATIVE = ("blurry, anti-aliased, 3d render, realistic, photo, painterly, "
+                    "side view, profile, isometric, sprite sheet, multiple views, "
+                    "duplicate, grid, text, watermark, frame, border, floor, ground, "
+                    "tile, shadow, scenery, cropped")
+DEFAULT_BG = "#808080"
+DEFAULT_SIZE = (64, 64)
+DEFAULT_VARIANTS = 2
+DEFAULT_BASE_SEED = 3000
+
+
+def build_manifest(entries: list, size=DEFAULT_SIZE, variants: int = DEFAULT_VARIANTS,
+                   base_seed: int = DEFAULT_BASE_SEED, style: str = DEFAULT_STYLE,
+                   negative_prompt: str = DEFAULT_NEGATIVE, bg_color: str = DEFAULT_BG) -> dict:
+    """entries: normalized {id, category, slot, sdxl_prompt, ...} dicts.
+    Returns a dict matching bake_art.py load_manifest expectations."""
+    if not entries:
+        raise ValueError("no entries to build a manifest from")
+    items = []
+    for e in entries:
+        cat = e.get("category")
+        if cat not in VALID_CATEGORIES:
+            cat = "item"
+        w, h = e.get("size") or size
+        items.append({
+            "id": e["id"],
+            "category": cat,
+            "slot": e.get("slot") or cat,
+            "size": [int(w), int(h)],
+            "desc": e["sdxl_prompt"],
+            "name": e.get("name", e["id"]),
+        })
+    return {
+        "style": style,
+        "negative_prompt": negative_prompt,
+        "bg_color": bg_color,
+        "variants": int(variants),
+        "base_seed": int(base_seed),
+        "items": items,
+    }
+
+
+def write_manifest(manifest: dict, path) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=False)

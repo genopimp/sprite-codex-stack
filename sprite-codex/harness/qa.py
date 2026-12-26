@@ -1,0 +1,144 @@
+# -*- coding: utf-8 -*-
+"""Automated Qwen visual QA: image prep, rubric call, robust score parsing."""
+from __future__ import annotations
+
+import base64
+import json
+import re
+
+from prompts import LLAMA_URL, http_json_post
+
+UPSCALE = 4  # 64x64 -> 256x256, nearest neighbour only (crisp pixels)
+
+SCORE_KEYS = ("accuracy", "render_quality", "anchor_ease", "style_cohesion")
+WEIGHTS = {"accuracy": 0.30, "render_quality": 0.25, "anchor_ease": 0.20,
+           "style_cohesion": 0.25}
+PASS_THRESHOLD = 6.0
+
+RUBRIC = (
+    "You are a strict pixel-art sprite QA reviewer for a 16-bit dark-surreal RPG. "
+    "You are shown a rendered sprite (nearest-neighbour upscaled on a checkerboard) "
+    "and its original description. Score the sprite on a 1-10 integer scale:\n"
+    "- accuracy: accuracy to the description and key visual motifs\n"
+    "- render_quality: silhouette clarity, pixel-art readability, cutout cleanliness, "
+    "no split/garbled artifacts\n"
+    "- anchor_ease: ease of defining attachment/socket anchor points (clear limbs, "
+    "head, core, orientation)\n"
+    "- style_cohesion: fits a crisp 16-bit RPG pixel-art sprite aesthetic\n"
+    "Respond with ONLY a JSON object, no markdown, exactly like:\n"
+    '{"accuracy": 7, "render_quality": 8, "anchor_ease": 6, "style_cohesion": 7, '
+    '"notes": "1-2 sentence visual critique", "pass_flag": true}'
+)
+
+
+def prepare_qa_image(snapped_path, upscale: int = UPSCALE):
+    """Upscale crisp (nearest) and composite onto a neutral checkerboard so
+    the vision encoder sees pixel structure without blurry interpolation.
+    Returns a PIL RGB image."""
+    from PIL import Image
+    im = Image.open(snapped_path).convert("RGBA")
+    big = im.resize((im.width * upscale, im.height * upscale), Image.Resampling.NEAREST)
+    cell = 8 * upscale
+    board = Image.new("RGBA", big.size)
+    px = board.load()
+    for y in range(0, big.height, cell):
+        for x in range(0, big.width, cell):
+            shade = (52, 52, 58, 255) if ((x // cell + y // cell) % 2 == 0) else (38, 38, 42, 255)
+            for yy in range(y, min(y + cell, big.height)):
+                for xx in range(x, min(x + cell, big.width)):
+                    px[xx, yy] = shade
+    board.alpha_composite(big)
+    return board.convert("RGB")
+
+
+def image_to_data_uri(img) -> str:
+    import io
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}"
+
+
+def ask_qwen_score(description: str, data_uri: str, timeout: float = 180.0) -> dict:
+    """Call local Qwen chat completions with the image + rubric. Returns the
+    raw assistant text; raises on transport failure (caller records error)."""
+    resp = http_json_post(
+        LLAMA_URL + "/v1/chat/completions",
+        {
+            "messages": [
+                {"role": "system", "content": RUBRIC},
+                {"role": "user", "content": [
+                    {"type": "text", "text": f"Sprite description: {description}"},
+                    {"type": "image_url", "image_url": {"url": data_uri}},
+                ]},
+            ],
+            "temperature": 0.2,
+            "max_tokens": 400,
+            "stream": False,
+        },
+        timeout=timeout,
+    )
+    return resp["choices"][0]["message"]["content"]
+
+
+def _extract_json_object(text: str):
+    """Strip markdown fences and recover the first balanced {...} object."""
+    if not isinstance(text, str):
+        raise ValueError("empty QA response")
+    t = re.sub(r"```(?:json)?", " ", text, flags=re.I)
+    t = t.replace("```", " ")
+    start = t.find("{")
+    if start < 0:
+        raise ValueError("no JSON object in QA response")
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(t)):
+        ch = t[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return json.loads(t[start:i + 1])
+    raise ValueError("unbalanced JSON object in QA response")
+
+
+def _clamp_score(v, default=5):
+    try:
+        n = int(round(float(v)))
+    except (TypeError, ValueError):
+        m = re.search(r"\d+(?:\.\d+)?", str(v)) if v is not None else None
+        n = int(round(float(m.group(0)))) if m else default
+    return max(1, min(10, n))
+
+
+def parse_scores(text: str) -> dict:
+    """Parse model JSON robustly into a normalized score dict. Raises
+    ValueError when no recoverable object exists."""
+    obj = _extract_json_object(text)
+    scores = {k: _clamp_score(obj.get(k)) for k in SCORE_KEYS}
+    overall = round(sum(scores[k] * WEIGHTS[k] for k in SCORE_KEYS), 1)
+    notes = obj.get("notes")
+    if not isinstance(notes, str) or not notes.strip():
+        notes = ""
+    pf = obj.get("pass_flag")
+    if not isinstance(pf, bool):
+        pf = overall >= PASS_THRESHOLD
+    return {
+        **scores,
+        "overall": overall,
+        "notes": notes.strip(),
+        "pass_flag": bool(pf),
+        "model_overall": obj.get("overall") if isinstance(obj.get("overall"), (int, float)) else None,
+    }

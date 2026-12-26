@@ -1,0 +1,6 @@
+{
+  "url": "https://example.com/webhook",
+  "header": "X-Llama-Core-Signature",
+  "signature_header": "X-Llama-Core-Signature",
+  "secret": "REPLACE_ME"
+}

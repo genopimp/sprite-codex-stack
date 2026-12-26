@@ -1,0 +1,326 @@
+{
+  "project": "Sprite-Codex",
+  "count": 20,
+  "archetypes": [
+    {
+      "number": 1,
+      "id": "mycelial_cantor",
+      "name": "Mycelial Cantor",
+      "category_vibe": "mycological",
+      "hook": "A hunched fungal priest whose sentient spore-cloud crown forms and dissolves transient faces, singing in drifting puffs that carry the voices of everything it has consumed.",
+      "anatomy_and_silhouette": "Two and a half heads tall, pear-shaped body of pale knitted mycelium cord with a club-shaped cap for a head split by a vertical slit 'mouth'. Two thin root-fiber arms end in three-fingered hyphae hands; stubby rhizome feet. Above the cap floats a dense grey-lavender spore cloud roughly the size of the torso, inside which darker spore clusters flicker like eyes and a nose, rearranging into faces frame by frame.",
+      "gear_and_progression_hook": "Low-tier gear is frayed cord-wraps and cap scraps; Mid adds bone flute ornaments; High sprouts a second gill-tiered cap and a denser cloud with a permanent scowling face; S-Tier replaces the cloud with a rotating halo of orbiting spore-spheres, each holding a tiny screaming face.",
+      "palette": [
+        "bone-white mycelium",
+        "dusty lavender spore",
+        "umber cap flesh",
+        "wet olive gills"
+      ],
+      "sdxl_prompt": "front-facing pixel art mushroom priest, pale cord-wrapped pear body, slit-mouth club cap head, thin root arms, floating grey-lavender spore cloud with flickering face shapes above, dark gills, 16-bit sprite"
+    },
+    {
+      "number": 2,
+      "id": "reliquary_ooze",
+      "name": "Reliquary Ooze",
+      "category_vibe": "ooze-ossified",
+      "hook": "A translucent slime that swallows the fallen and puppeteers their bones inside its gel body, clicking a half-assembled skeleton into 'walking' poses with internal tendrils.",
+      "anatomy_and_silhouette": "Wide dome-shaped puddle body about three heads tall at the peak, mint-green translucent gel with visible refraction highlights. Suspended inside: a full human skeleton mid-stride, held aloft and posed by thick gel tendrils that grip the ribs and skull. The ooze's 'face' is a dark core bubble near the base; the puppet skeleton's jaw hangs open like a captured scream, and loose bone shards float in the gel like debris.",
+      "gear_and_progression_hook": "Low-tier equipment is bone fragments fused into the gel's outer skin; Mid hangs a belt of armor plates inside the torso; High grows a second puppet skeleton fused shoulder-to-shoulder; S-Tier suspends a full knight in golden armor inside, its sword wielded by a tendril like a marionette.",
+      "palette": [
+        "translucent mint green",
+        "ivory bone",
+        "bruise-purple shadow core",
+        "gel highlight white"
+      ],
+      "sdxl_prompt": "large bulbous translucent emerald gelatin slime blob with glossy jelly dome exterior, glossy wet highlights, faint pale ivory skull and ribcage bones suspended inside the clear jelly, bubbling ooze base"
+    },
+    {
+      "number": 3,
+      "id": "cracked_bell_penitent",
+      "name": "Cracked-Bell Penitent",
+      "category_vibe": "acoustic-construct",
+      "hook": "A penitent machine with a cracked cathedral bell for a head that tolls whenever it breathes, its tongue-clapper swinging out through a slit to 'speak' in mournful clangs.",
+      "anatomy_and_silhouette": "Humanoid but inverted proportions: narrow iron-band shoulders, a flared bronze bell-head with a deep jagged crack running crown to rim, and a tapering waist of hanging chains instead of a torso. Arms are bell-ropes with bronze clapper-club hands; the tongue-clapper occasionally swings forward through the crack like a lolling limb. A yoke of riveted plate sits where a collar should be.",
+      "gear_and_progression_hook": "Low-tier gear is chain patches and a cracked yoke; Mid adds bronze yokes and a second smaller bell shoulder-mount; High replaces arms with rope-and-tongue whips; S-Tier swaps the cracked bell for a pristine one that rings in two tones, emitting visible ring-shaped shockwave pixels.",
+      "palette": [
+        "aged bronze",
+        "verdigris green",
+        "cold iron grey",
+        "chain-oil black"
+      ],
+      "sdxl_prompt": "front-facing pixel art penitent construct, cracked cathedral bell for head with visible tongue-clapper, narrow iron shoulders, chain-hanging torso, bell-rope arms with clapper hands, verdigris bronze, 16-bit sprite"
+    },
+    {
+      "number": 4,
+      "id": "hourglass_dustmoth",
+      "name": "Hourglass Dustmoth",
+      "category_vibe": "chrono-insect",
+      "hook": "A velvet moth whose four wings are glass hourglasses leaking sand that flows upward, so it ages flowers to dust with every flutter and reabsorbs the grains mid-air.",
+      "anatomy_and_silhouette": "Body the length of two forearms: fat segmented thorax in dark velvet, curled proboscis coiled under a wide triangular head with two feathery amber antennae. Four stacked hourglass wings fan out in a diamond silhouette - two large upper, two small lower - each bulb glowing with amber sand running from bottom bulb to top. Six stick-thin legs with velvet pom-pom joints.",
+      "gear_and_progression_hook": "Low-tier gear is cracked hourglass shards strapped as bracers; Mid adds a brass frame around each bulb; High swaps sand for glowing blue time-glass and grows a sixth wing; S-Tier's wings become a full clock-face rosette with tiny bone hands sweeping backward.",
+      "palette": [
+        "plum-black velvet",
+        "amber time-sand",
+        "brass frame gold",
+        "glass cyan highlight"
+      ],
+      "sdxl_prompt": "front-facing pixel art giant moth, fat velvet thorax, curled proboscis, feathery amber antennae, four glass hourglass wings with glowing sand flowing upward, thin jointed legs, 16-bit sprite"
+    },
+    {
+      "number": 5,
+      "id": "quillmother_widow",
+      "name": "Quillmother Widow",
+      "category_vibe": "ink-arachnid",
+      "hook": "A spider-woman woven from soaked manuscript pages who writes her own prophecies in ink she draws from her veins, trailing a wet black smear that spells warnings on the ground.",
+      "anatomy_and_silhouette": "Humanoid torso from layered blotter-paper strips, pear-shaped abdomen of compressed page-rolls patterned with illegible faded script. Four upper arms end in steel dip-pen nibs dripping black ink; four lower limbs are jointed quill-shafts acting as spider legs. No face - just a horizontal nib-slit across a paper-fold head, ink beading along the crease like bristles.",
+      "gear_and_progression_hook": "Low-tier gear is parchment wrappings and a nib crown; Mid adds inkwell abdomen glass showing swirling black fluid; High grows calligraphic flourish-blades from the wrist nibs; S-Tier's paper body laminates into gilded page-armor and every step leaves glowing ink glyphs.",
+      "palette": [
+        "aged parchment cream",
+        "faded sepia script",
+        "gunmetal nib steel",
+        "gloss black ink"
+      ],
+      "sdxl_prompt": "front-facing pixel art paper spider woman, layered parchment torso, rolled-page abdomen with faded script, four dip-pen nib arms dripping ink, quill-shaft spider legs, nib-slit face, 16-bit sprite"
+    },
+    {
+      "number": 6,
+      "id": "kiln_belly_bride",
+      "name": "Kiln-Belly Bride",
+      "category_vibe": "porcelain-furnace",
+      "hook": "A bride of white porcelain whose cracked abdomen burns with an internal kiln fire, firing herself further with every wound so broken pieces reassemble glazed and harder.",
+      "anatomy_and_silhouette": "Slender humanoid, three heads tall, of glossy white ceramic plates with visible gold-filled crack seams (kintsugi). The belly is a door-hinged furnace hatch glowing orange, ribbed like a stove grille. Arms are long segmented porcelain with ball-jointed elbow cups for hands; head is a smooth blank mask with two soot-black eye holes and a porcelain veil of hanging tile-shards.",
+      "gear_and_progression_hook": "Low-tier gear is soot-stained veil shards and a poker-thin sword; Mid adds a coal-scuttle backpack feeding the hatch; High replaces the hatch with an open chest-flame and blue-hot core; S-Tier's whole body glows semi-transparent from internal fire, cracks knitting themselves in real time.",
+      "palette": [
+        "glazed porcelain white",
+        "kintsugi gold seams",
+        "furnace orange glow",
+        "soot black"
+      ],
+      "sdxl_prompt": "front-facing pixel art porcelain bride android, glossy white ceramic plate body with gold crack seams, glowing orange furnace hatch belly, blank mask face with soot eye holes, hanging tile shard veil, 16-bit sprite"
+    },
+    {
+      "number": 7,
+      "id": "leaded_light_slug",
+      "name": "Leaded-Light Slug",
+      "category_vibe": "stained-glass gastropod",
+      "hook": "A cathedral slug whose shell is a mosaic of leaded stained-glass panels, so it prays in colored light, leaving rainbow puddles that heal whoever stands in them.",
+      "anatomy_and_silhouette": "Low wide body like a garden slug stretched to a bear's bulk, slate-grey skin with gill-frill collar. The shell is a spiral of cobalt, ruby, and emerald glass panels joined by fat lead cames, backlit from within by a soft candle-yellow glow. Two eye stalks end in rounded lead-capped bulbs; the foot leaves a glittering glass-dust trail. A smaller second head nubs from the shell's lip.",
+      "gear_and_progression_hook": "Low-tier gear is lead strip banding and loose pane pauldrons; Mid adds a rose-window oculus on the shell; High grows prismatic spire panels along the spiral; S-Tier's shell becomes a full gothic window with a glowing saint figure, casting colored light rings as its aura.",
+      "palette": [
+        "cobalt blue glass",
+        "ruby red glass",
+        "emerald glass",
+        "lead grey cames"
+      ],
+      "sdxl_prompt": "front-facing pixel art giant slug, slate grey body, spiral shell of leaded stained glass panels in cobalt ruby emerald, inner candle glow, two bulb-tipped eye stalks, small nub second head, 16-bit sprite"
+    },
+    {
+      "number": 8,
+      "id": "orchid_crowned_pilgrim",
+      "name": "Orchid-Crowned Pilgrim",
+      "category_vibe": "parasitic-flora",
+      "hook": "A walking dead-tree host with a dead traveler's skull grafted into its chest cavity, while parasitic orchids bloom from its eye sockets and puppet its branches like a marionette crown.",
+      "anatomy_and_silhouette": "Tall lanky body of knotted pale bark, asymmetrically branch-armed with five-fingered twig hands and reverse-jointed wood feet. The skull of a long-dead pilgrim sits embedded in the ribcage opening like a stolen heart, jaw wire-hinged open. Where a face should be, two orchid blossoms grow from socket-hollows, their petals acting as blinking eyelids; a crown of dangling root-tendrils hangs from the neck stump.",
+      "gear_and_progression_hook": "Low-tier gear is moss wraps and a bone walking staff; Mid grafts iron bark-plates over the knots; High replaces twig arms with flowering vine-lashes and adds a third orchid eye on the forehead; S-Tier's skull is replaced by a living golden orchid core that blooms and reblooms each kill.",
+      "palette": [
+        "pale grey bark",
+        "orchid magenta",
+        "bone skull ivory",
+        "moss green"
+      ],
+      "sdxl_prompt": "front-facing pixel art dead tree pilgrim, knotted pale bark body, asymmetric branch arms, pilgrim skull embedded in ribcage, orchid flowers growing from eye sockets, root tendrils around neck, 16-bit sprite"
+    },
+    {
+      "number": 9,
+      "id": "lodestone_hermit",
+      "name": "Lodestone Hermit",
+      "category_vibe": "magnetic-scavenger",
+      "hook": "A humpbacked scavenger grown a spine of living lodestone that drag-orbits rusted nails, keys, and blades in a rattling ring, so its size and arsenal literally grow by magnetism.",
+      "anatomy_and_silhouette": "Hunched quadruped-like build, front half massive with a magnetic black-stone hump ridge running from skull to tail, rear half thin and goat-legged with cloven iron-shod hooves. Head is a wedge of banded grey-black stone with glowing red-core crystal eyes set deep. A visible orbit ring of small metal debris - nails, coins, lockpicks - circles the hump at arm's length, held by faint static arcs.",
+      "gear_and_progression_hook": "Low-tier gear is scrap welded to the hump; Mid adds pole-arm magnet tips so weapons hover ready; High grows twin lodestone horn spires that widen the orbit ring into two counter-rotating belts; S-Tier becomes a walking magnet mountain, debris fusing into armor plating mid-stride.",
+      "palette": [
+        "banded lodestone grey-black",
+        "rust orange scrap",
+        "crystal red glow",
+        "static pale blue arcs"
+      ],
+      "sdxl_prompt": "front-facing pixel art humpbacked stone beast, lodestone spine hump of banded black stone, wedge head with red crystal eyes, thin goat rear legs, orbiting ring of rusted nails and keys with static arcs, 16-bit sprite"
+    },
+    {
+      "number": 10,
+      "id": "mirrorback_doppel",
+      "name": "Mirrorback Doppel",
+      "category_vibe": "reflective-clay",
+      "hook": "A featureless wet-clay servant whose perfect mirror back reflects any attacker with their own face screaming - and if you stare too long, the reflection steps out of the clay.",
+      "anatomy_and_silhouette": "Soft humanoid of dark grey river clay, slightly slumped, three heads tall with long ape-like arms and heavy clay-drip hemline at the wrists and ankles. The entire back is a flawless silver mirror surface with a thin clay rim, reflecting sharply; the front is blank - no eyes, just a smooth faintly smiling indentation where a mouth would be. Wet sheen highlights run down the shoulders.",
+      "gear_and_progression_hook": "Low-tier gear is clay-sealed trinkets pressed into its shoulders; Mid cracks the mirror to hold two shards that show 'possible futures'; High grows chrome-like polished plating across the front; S-Tier's mirror whole-heart reflects a crowned version of whoever looks, and that reflection can fight independently.",
+      "palette": [
+        "wet river-clay grey",
+        "silver mirror sheen",
+        "rain highlight white",
+        "dark crevice brown"
+      ],
+      "sdxl_prompt": "front-facing pixel art slumped clay humanoid, featureless blank face, long arms, dripping clay hemline, back visible as perfect silver mirror with clay rim, wet shoulder highlights, dark grey, 16-bit sprite"
+    },
+    {
+      "number": 11,
+      "id": "cuckoo_broodmother",
+      "name": "Cuckoo Broodmother",
+      "category_vibe": "clockwork-avian",
+      "hook": "A chest-drawer mother whose ribcage opens into clockwork pigeonholes, each housing a chirping mechanical cuckoo-hand that scuttles out to strum, stab, or wave on command.",
+      "anatomy_and_silhouette": "Corset-waisted humanoid in a coat of oilskin feathers, head a smooth egg-shaped wooden bird-mask with a single keyhole eye and hinged beak-plate. The chest splits into a two-row bank of small drawers with brass pulls; from open drawers emerge articulated brass bird-foot arms, each ending in a different tiny tool-hand - a tuning fork, a needle, a small hammer. A wind key is visible in the nape.",
+      "gear_and_progression_hook": "Low-tier gear is spare drawer-fronts riveted as bracers; Mid adds extra drawer rows across the ribs; High swaps tool-hands for blade and chisel-hands and glows from between drawers; S-Tier's keyhole eye opens into a full clock-face, and a golden brood-cuckoo crown perch sits atop the beak-plate.",
+      "palette": [
+        "oiled feather black-brown",
+        "brass drawer gold",
+        "egg-mask cream wood",
+        "wind-key copper"
+      ],
+      "sdxl_prompt": "front-facing pixel art clockwork broodmother, egg-shaped wooden bird mask head with keyhole eye, coat of oilskin feathers, chest bank of brass-pull drawers with tiny mechanical bird-foot arms emerging, nape wind key, 16-bit sprite"
+    },
+    {
+      "number": 12,
+      "id": "tidebell_jelly",
+      "name": "Tidebell Jelly",
+      "category_vibe": "acoustic-jellyfish",
+      "hook": "A drifting bell-jellyfish whose translucent dome tolls like a church bell when contracted, its knotted rope tentacles recording every sound they touch and replaying it at dusk.",
+      "anatomy_and_silhouette": "Dome bell two heads wide, deep-sea indigo translucent with a visible bronze bell-bone suspended inside its center, rim fringed with short cilia. Below hang six thick frayed rope tentacles, each knotted at intervals like mooring line, with tiny barnacle clusters. No eyes - instead a pale glowing ring around the bell's inner rim pulses with each toll. Floats slightly above the ground on residual lift-haze pixels.",
+      "gear_and_progression_hook": "Low-tier gear is rope scraps lashed to tentacle ends; Mid adds ship-bronze rim banding and an anchor-counterweight center bone; High grows knot-lanterns hung between tentacles; S-Tier's bell-bone becomes a grand cathedral bell, and its tolls visibly ripple the air in expanding ring pixels.",
+      "palette": [
+        "indigo translucent gel",
+        "ship bronze",
+        "frayed hemp rope tan",
+        "barnacle chalk white"
+      ],
+      "sdxl_prompt": "front-facing pixel art bell jellyfish, translucent indigo dome with bronze bell bone suspended inside, glowing inner rim ring, six thick knotted rope tentacles with barnacles, floating above ground, 16-bit sprite"
+    },
+    {
+      "number": 13,
+      "id": "furnace_lung_hound",
+      "name": "Furnace-Lung Hound",
+      "category_vibe": "combustion-beast",
+      "hook": "A pack hound whose ribcage is a literal firebox, inhaling through a grate-muzzle and exhaling coal smoke and sparks, so it fights by hyperventilating embers.",
+      "anatomy_and_silhouette": "Quadruped the size of a pony, barrel-chested with an exposed ribcage of cast-iron bars forming a visible firebox; orange coals glow between the ribs and a small hinged ash-door hangs at the belly. Head is a soot-blackened muzzle-grate with ember-light behind the teeth; spine ridge of sooty fins; legs are furnace-braced iron struts with paw-plates of stove door. Smoke pixels trail from the muzzle.",
+      "gear_and_progression_hook": "Low-tier gear is coal-sack armor patches; Mid adds a stoker's funnel tailpipe and blast-bellows flanks; High replaces the grate-muzzle with a triple-port burner jaw; S-Tier's firebox burns blue-white, ribs whitening to steel, and every exhale leaves a lingering ember cloud.",
+      "palette": [
+        "cast iron black",
+        "ember orange coal glow",
+        "soot grey",
+        "ash-door brass"
+      ],
+      "sdxl_prompt": "front-facing pixel art hound, barrel chest of cast iron ribs with glowing coal firebox inside, grate muzzle with ember light behind teeth, sooty spine fins, iron strut legs, smoke trailing, 16-bit sprite"
+    },
+    {
+      "number": 14,
+      "id": "marrowstitch_weaver",
+      "name": "Marrowstitch Weaver",
+      "category_vibe": "textile-necromancy",
+      "hook": "A patchwork creature that sews its own tearing flesh with a needle-tail, unpicking old stitches to reuse thread, so its seams visibly migrate across its body as it survives.",
+      "anatomy_and_silhouette": "Humanoid built of mismatched fabric panels - burlap, wool plaid, faded velvet - stuffed with visible wadding that puffs at the seams. Head is a button-eyed thimble-crown with a taped jaw; fingers are oversized silver needles that it uses to stitch in real time. A thick curved needle-tail drags behind, threaded through every seam. One eye is a darning-mesh patch; stitches crisscross the torso in loud contrasting colors.",
+      "gear_and_progression_hook": "Low-tier gear is spare button armor and thread spool bands; Mid adds a pincushion shoulder pauldron; High replaces fabric with cured leather and gold braid seams; S-Tier's stitches become glowing golden script that re-seals any wound instantly and rewrites old scars into new patterns.",
+      "palette": [
+        "burlap tan",
+        "faded velvet burgundy",
+        "silver needle steel",
+        "contrasting thread reds and blues"
+      ],
+      "sdxl_prompt": "front-facing pixel art patchwork textile creature, mismatched fabric panels with puffed wadding seams, button eyes, thimble crown, needle fingers mid-stitch, curved needle tail, colorful crisscross seams, 16-bit sprite"
+    },
+    {
+      "number": 15,
+      "id": "gramophound_triple_horn",
+      "name": "Triple-Horn Gramophound",
+      "category_vibe": "acoustic-beast",
+      "hook": "A three-headed guard-beast whose heads are gramophone horns of different sizes, each blasting a stored final scream of its last victim as a concussive voice attack.",
+      "anatomy_and_silhouette": "Stocky four-legged body in shaggy dark fur, but each of its three necks ends in a brass gramophone bell-horn of different size - largest center, smallest flanks - with visible spiral flares and crank-handle ears. Tone arms and needle-tongues peek from the horn mouths. The body is compact and low like a bulldog, with horn-scratched brass shoulder plates and a stump-short tail ending in a wound music-box drum.",
+      "gear_and_progression_hook": "Low-tier gear is scratch-plate brass and a spare crank; Mid adds a record-disc shield on the back; High replaces fur with resonant copper sheeting so the whole body hums; S-Tier's horns align into a tri-tone chord that visibly shatters pixel debris in a cone ahead.",
+      "palette": [
+        "tarnished brass",
+        "dark shag fur brown-black",
+        "vinyl record black",
+        "crank copper"
+      ],
+      "sdxl_prompt": "front-facing pixel art three headed hound beast, each neck ending in brass gramophone horn bells of different sizes, shaggy dark fur body, crank handle ears, needle tongues in horn mouths, brass shoulder plates, 16-bit sprite"
+    },
+    {
+      "number": 16,
+      "id": "wick_chandelier",
+      "name": "Wick-Chandelier",
+      "category_vibe": "funerary-flora",
+      "hook": "A funeral flora that hangs from nothing visible, its candelabra branches burning black candles that extinguish one by one whenever it takes damage - and relight them by killing.",
+      "anatomy_and_silhouette": "Suspended in mid-air with no support, shaped like an inverted candelabra tree: a gnarled knot-root 'trunk' hangs vertically as the core, from which seven curved wax-dripping candelabra arms splay outward and down. Each arm ends in a stub black candle with a pale blue flame. The root-core has a hollow knot-mouth and two bead eyes of amber wax; dripping wax freezes into icicle-shaped studs on the arms.",
+      "gear_and_progression_hook": "Low-tier gear is broken candle stubs welded as knuckle-shrouds; Mid adds brass drip-cups and chain wraps; High grows a second splayed tier of arms (twelve candles); S-Tier's flames turn white-gold and one arm becomes a reliquary lantern holding a glowing skeleton hand that blesses or curses.",
+      "palette": [
+        "black beeswax",
+        "pale blue flame",
+        "gnarled root brown",
+        "amber wax gold"
+      ],
+      "sdxl_prompt": "front-facing pixel art floating candelabra creature, hanging gnarled root core with hollow knot mouth and amber bead eyes, seven curved wax dripping arms ending in black candles with blue flames, 16-bit sprite"
+    },
+    {
+      "number": 17,
+      "id": "suture_serpent",
+      "name": "Suture Serpent",
+      "category_vibe": "surgical-ooze",
+      "hook": "A long eel-like bandage-serpent assembled from hundreds of stitched-together limbs and strips of linen it harvests, held together only by its own surgical knots which it reties as it moves.",
+      "anatomy_and_silhouette": "A 12-foot serpentine body built from overlapping bandage strips in yellowed cream, with visible cross-stitches in dark green at every segment joint. Some segments bulge with harvested mismatched flesh tones; others are purely linen. Head is a surgical mask-wrapped snout with four amber operating-lamp eyes and a mouth of hemostat jaws. Two small stub arms near the head hold a floating silver shuttle-coil of thread.",
+      "gear_and_progression_hook": "Low-tier gear is hemostat-claw tips and a needle crown; Mid adds a bone saw vertebra ridge; High wraps segments in red-stitched sterile cloth with glowing suture lines; S-Tier's stitches become golden runes and the serpent can unpick itself to dodge, reassembling mid-air.",
+      "palette": [
+        "yellowed linen cream",
+        "surgical green thread",
+        "flesh patch tones",
+        "operating lamp amber"
+      ],
+      "sdxl_prompt": "front-facing pixel art long bandage serpent, overlapping yellowed linen strips with dark green cross stitch segments, surgical mask snout with four amber lamp eyes, hemostat jaws, stub arms holding thread coil, 16-bit sprite"
+    },
+    {
+      "number": 18,
+      "id": "salt_lachrimant",
+      "name": "Salt-Lachrimant",
+      "category_vibe": "mineral-grief colossus",
+      "hook": "A tiny weeping figure perched atop a towering pillar of its own crystallized tears, growing taller whenever it grieves, so its height and armor thickness are a literal record of its sorrows.",
+      "anatomy_and_silhouette": "Composition is vertical: a thick hexagonal salt pillar, white-blue and weeping visible brine runs, topped by a small child-like figure of wet salt clay with oversized head, hollow eye sockets constantly overflowing, and stubby arms. The pillar surface is layered like tree rings of grief, each layer a slightly different blue-white. Brine pools and crusts at the base in crystal fringes.",
+      "gear_and_progression_hook": "Low-tier gear is salt-crystal shard pauldrons on the tiny figure; Mid carves grief-ring glyphs into the pillar for stored memories; High grows a second, thinner pillar shoulder-twin; S-Tier's pillar becomes translucent, revealing thousands of tiny frozen tears suspended inside, each capturable as a consumable.",
+      "palette": [
+        "salt white-blue crystal",
+        "brine pale cyan",
+        "wet clay grey",
+        "crystal fringe white"
+      ],
+      "sdxl_prompt": "front-facing pixel art tiny salt child figure with hollow overflowing eyes standing atop tall hexagonal pillar of crystallized tears, weeping brine runs, layered blue white salt rings, crystal fringe base, 16-bit sprite"
+    },
+    {
+      "number": 19,
+      "id": "bellows_glasswright",
+      "name": "Bellows-Lung Glasswright",
+      "category_vibe": "glassblowing-construct",
+      "hook": "A furnace-chested smith that breathes fire through a pipe and blows molten glass into scaffolding around itself, building fragile crystal ornaments that become weapons when shattered outward.",
+      "anatomy_and_silhouette": "Squat artisan build, wide bellows-chested body of riveted copper with two leather bellows lungs visible at the flanks, pumping through a curved blowpipe that emerges from the mouth-slot. Arms are glassblower's paddles on piston forearms; head is a goggle-domed hood with a single amber lens eye. A half-finished glass scaffold arch frames one shoulder, with cooling orange gob blobs hanging from it.",
+      "gear_and_progression_hook": "Low-tier gear is a gatherer's knife and apron of glass cullet; Mid adds a marver-table chest plate; High grows a second blowpipe arm and annealing-halo back-rack; S-Tier breathes prismatic flame, and its ornaments refract attacks into rainbow counter-shard barrages.",
+      "palette": [
+        "riveted copper",
+        "leather bellows brown",
+        "molten orange glass",
+        "cooling amber lens"
+      ],
+      "sdxl_prompt": "front-facing pixel art squat glassblower construct, riveted copper body with leather bellows lungs, curved blowpipe from mouth slot, paddle hands on piston arms, goggle dome head with amber lens, glass scaffold on shoulder, 16-bit sprite"
+    },
+    {
+      "number": 20,
+      "id": "mosaic_reliquary",
+      "name": "Mosaic Reliquary",
+      "category_vibe": "broken-tile saint",
+      "hook": "A saint assembled from thousands of loose mosaic tiles that shift positions on their own, so its face rearranges to match whichever visitor it deems 'holy' - and reassembles when offended.",
+      "anatomy_and_silhouette": "Humanoid standing in a frontal mandorla pose, body of tesserae tiles in gold, obsidian, and lapis; gaps between tiles breathe with pale light. The face is a shifting arrangement - at rest a serene symmetrical mask, but tiles slide visibly to form new features frame to frame. Arms are detached, floating a hand-width from the shoulder sockets, tiled like the body. A broken halo of tile fragments orbits the head.",
+      "gear_and_progression_hook": "Low-tier gear is loose tiles strapped as patch armor; Mid adds grout-lined gold plating on the forearms; High regrows missing tile sections in luminous lapis; S-Tier's tiles detach entirely to form a floating tile-saint armor around a hidden empty core, re-forming on every strike taken.",
+      "palette": [
+        "gold tesserae",
+        "obsidian black tile",
+        "lapis blue",
+        "pale light seams"
+      ],
+      "sdxl_prompt": "front-facing pixel art mosaic saint humanoid, body of gold obsidian lapis tesserae tiles with glowing seams, shifting symmetrical mask face, detached floating hands, broken tile halo fragments orbiting head, 16-bit sprite"
+    }
+  ]
+}
