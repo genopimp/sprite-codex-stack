@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
@@ -311,6 +312,42 @@ def write_json_atomic(path: Path, obj) -> None:
                 tmp.unlink(missing_ok=True)
             except OSError:
                 pass
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+
+
+def png_is_complete(path: Path) -> bool:
+    """True when path is a fully written PNG (signature + trailing IEND).
+
+    bake_art.py saves the snapped PNG before printing its [n/N] line, but we
+    still verify the file so a half-written PNG is never sent to QA."""
+    try:
+        if not path.is_file() or path.stat().st_size < 20:
+            return False
+        with open(path, "rb") as f:
+            if f.read(8) != PNG_SIGNATURE:
+                return False
+            f.seek(-12, 2)
+            return f.read(12) == PNG_IEND
+    except OSError:
+        return False
+
+
+def wait_png_complete(path: Path, timeout: float = 5.0) -> bool:
+    """Wait briefly (up to timeout seconds) for a PNG to be fully flushed."""
+    if not path.is_file():
+        # bake_art.py logs [n/N] only after saving; a missing file means the
+        # sprite was not written (or is elsewhere). Never stall the render loop.
+        return False
+    deadline = time.time() + timeout
+    while True:
+        if png_is_complete(path):
+            return True
+        if time.time() >= deadline:
+            return False
+        time.sleep(0.2)
+
 # ---------------------------------------------------------------- run manager
 class RunManager:
     """Owns at most one active run. Thread-safe state persisted to
@@ -325,6 +362,8 @@ class RunManager:
         self.cancel_requested = False
         self.stopped_llama = False  # did WE stop llama-server?
         self._scores = []           # overall scores of QA-rated sprites this run
+        self._qa_lock = threading.RLock()   # guards results list + QA counters
+        self._parallel = None       # parallel remote-QA session (or None)
         self.state = {"run_id": None, "stage": "idle", "log": []}
         self._log = deque(maxlen=400)
 
@@ -473,6 +512,7 @@ class RunManager:
                 raise RuntimeError("a run is already in progress")
             self.cancel_requested = False
             self.stopped_llama = False
+            self._parallel = None
             rid = datetime.now().strftime("%Y%m%d_%H%M%S")
             run_dir = self.runs_dir / rid
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -503,6 +543,7 @@ class RunManager:
                 "scored_count": 0,
                 "last_sprite": None,
                 "sprite_pips": [],
+                "parallel_qa": False,
             }
             self._scores = []
             self.log(f"run {rid} started from {source}")
@@ -539,10 +580,14 @@ class RunManager:
                 self._finish_cancelled()
                 return
             bake_ok = False
+            par = None
             try:
                 self._stop_llama_stage()
+                par = self._maybe_start_parallel_qa(run_dir, entries)
                 bake_ok = self._render_stage(run_dir, entries)
             finally:
+                if par is not None:
+                    self._finish_parallel_qa(par, bake_ok)
                 if self._remote_llm():
                     # Remote LLM (Monolith): QA runs there, so never start
                     # Alienware's llama-server. Local one was stopped above
@@ -563,7 +608,10 @@ class RunManager:
                 self.log("run FAILED during rendering")
                 self._persist_state()
                 return
-            self._qa_stage(run_dir, entries)
+            if par is not None:
+                self._qa_catchup_stage(run_dir, entries, par)
+            else:
+                self._qa_stage(run_dir, entries)
             if self.cancel_requested:
                 self._finish_cancelled()
                 return
@@ -575,6 +623,11 @@ class RunManager:
             self._mark_terminal()
             self.state["error"] = str(exc)
             self.log(f"run FAILED: {exc}")
+            try:
+                if self._parallel is not None:
+                    self._finish_parallel_qa(self._parallel, False)
+            except Exception:  # noqa: BLE001
+                pass
             self.log(traceback.format_exc(limit=4))
             try:
                 if (self.stopped_llama and not llama_pids()
@@ -708,6 +761,12 @@ class RunManager:
                     self._on_rendered(m.group(4), int(m.group(5)), order)
                 except Exception:  # noqa: BLE001 - telemetry must never break a bake
                     pass
+                if self._parallel is not None:
+                    try:
+                        self._parallel_on_rendered(self._parallel, m.group(3),
+                                                   m.group(4), int(m.group(5)))
+                    except Exception as exc:  # noqa: BLE001
+                        self.log(f"parallel QA enqueue skipped: {exc}")
             self.log(line)
             self._persist_state()
         rc = self.proc.wait()
@@ -781,7 +840,6 @@ class RunManager:
 
     def _qa_stage(self, run_dir: Path, entries: list) -> None:
         self.set_stage("visual_qa")
-        out_dir = run_dir / "output"
         results_path = run_dir / "results.json"
         results = []
         jobs = []
@@ -803,44 +861,286 @@ class RunManager:
             qp["status"] = "active"
             self.state["current_item"] = pid
             self._persist_state()
-            snapped = out_dir / "snapped" / cat / f"{iid}_v{k}.png"
-            banded = out_dir / "banded" / cat / f"{iid}_v{k}.png"
-            rec = {
-                "run_id": self.state["run_id"],
-                "id": iid, "name": e.get("name", iid), "category": cat,
-                "variant": k,
-                "description": e.get("description") or e["sdxl_prompt"],
-                "sdxl_prompt": e["sdxl_prompt"],
-                "image": f"media/{self.state['run_id']}/snapped/{cat}/{iid}_v{k}.png",
-                "banded_image": (f"media/{self.state['run_id']}/banded/{cat}/{iid}_v{k}.png"
-                                 if banded.exists() else None),
-                "scores": None, "error": None,
-            }
-            if not snapped.exists():
-                rec["error"] = "snapped PNG missing (render skipped or failed)"
+            rec, snapped_exists = self._score_one(run_dir, e, k)
+            if not snapped_exists:
                 self.log(f"[{n}/{len(jobs)}] {cat}/{iid}_v{k}: {rec['error']}")
+            elif rec["scores"] is not None:
+                self.log(f"[{n}/{len(jobs)}] {cat}/{iid}_v{k} "
+                         f"overall={rec['scores']['overall']} "
+                         f"pass={rec['scores']['pass_flag']}")
             else:
-                try:
-                    img = qa.prepare_qa_image(snapped)
-                    uri = qa.image_to_data_uri(img)
-                    text = qa.ask_qwen_score(rec["description"], uri,
-                                             base_url=self._llm_url())
-                    rec["scores"] = qa.parse_scores(text)
-                    self.log(f"[{n}/{len(jobs)}] {cat}/{iid}_v{k} "
-                             f"overall={rec['scores']['overall']} "
-                             f"pass={rec['scores']['pass_flag']}")
-                except Exception as exc:  # noqa: BLE001 - per-sprite isolation
-                    rec["error"] = f"QA failed: {exc}"
-                    self.log(f"[{n}/{len(jobs)}] {cat}/{iid}_v{k}: {rec['error']}")
+                self.log(f"[{n}/{len(jobs)}] {cat}/{iid}_v{k}: {rec['error']}")
             if rec["scores"] is not None:
                 self._record_score(pid, rec["scores"])
             else:
-                qp["status"] = "rendered" if prev_status in ("rendered", "active", "scored") and snapped.exists() else (prev_status if prev_status != "active" else "queued")
+                qp["status"] = "rendered" if prev_status in ("rendered", "active", "scored") and snapped_exists else (prev_status if prev_status != "active" else "queued")
             results.append(rec)
             self.state["qa_done"] = n
             self._update_rate(n, len(jobs))
             write_json_atomic(results_path, results)
             self._persist_state()
+
+    def _score_one(self, run_dir: Path, e: dict, k: int) -> tuple:
+        """Score one sprite with the selected LLM. Returns (record,
+        snapped_exists). Never raises."""
+        out_dir = run_dir / "output"
+        cat, iid = e["category"], e["id"]
+        snapped = out_dir / "snapped" / cat / f"{iid}_v{k}.png"
+        banded = out_dir / "banded" / cat / f"{iid}_v{k}.png"
+        rec = {
+            "run_id": self.state["run_id"],
+            "id": iid, "name": e.get("name", iid), "category": cat,
+            "variant": k,
+            "description": e.get("description") or e["sdxl_prompt"],
+            "sdxl_prompt": e["sdxl_prompt"],
+            "image": f"media/{self.state['run_id']}/snapped/{cat}/{iid}_v{k}.png",
+            "banded_image": (f"media/{self.state['run_id']}/banded/{cat}/{iid}_v{k}.png"
+                             if banded.exists() else None),
+            "scores": None, "error": None,
+        }
+        snapped_exists = snapped.exists()
+        if not snapped_exists:
+            rec["error"] = "snapped PNG missing (render skipped or failed)"
+        else:
+            try:
+                img = qa.prepare_qa_image(snapped)
+                uri = qa.image_to_data_uri(img)
+                text = qa.ask_qwen_score(rec["description"], uri,
+                                         base_url=self._llm_url())
+                rec["scores"] = qa.parse_scores(text)
+            except Exception as exc:  # noqa: BLE001 - per-sprite isolation
+                rec["error"] = f"QA failed: {exc}"
+        return rec, snapped_exists
+
+
+    # -- parallel remote QA (Monolith / custom remote LLM) --------------------
+    def _maybe_start_parallel_qa(self, run_dir: Path, entries: list):
+        """Start the background remote-QA worker when the LLM is remote and
+        reachable. Local mode stays strictly sequential (render all ->
+        restart local llama-server -> QA all) so the 4070 SUPER never shares
+        VRAM between SDXL and Qwen."""
+        self.state["parallel_qa"] = False
+        if not self._remote_llm() or self.cancel_requested:
+            return None
+        llm_url = self._llm_url()
+        try:
+            info = check_llm_health(self.state.get("llm_target"), llm_url, timeout=3.0)
+        except Exception:  # noqa: BLE001
+            info = {"ok": False}
+        if not info.get("ok"):
+            self.log(f"parallel QA not started: remote LLM {llm_url} not reachable; "
+                     "QA will run after rendering")
+            return None
+        variants = int(self.state["variants"])
+        total = len(entries) * variants
+        by_key = {}
+        for e in entries:
+            for k in range(variants):
+                by_key[(e["category"], e["id"], k)] = e
+                by_key.setdefault((None, e["id"], k), e)
+        par = {
+            "queue": queue.Queue(),
+            "queued_paths": set(),
+            "results": [],
+            "done_keys": set(),
+            "discard": False,
+            "finished": False,
+            "run_dir": run_dir,
+            "entries": entries,
+            "by_key": by_key,
+            "total": total,
+            "thread": None,
+        }
+        self.state["parallel_qa"] = True
+        self.state["qa_total"] = total
+        self.state["qa_done"] = 0
+        par["thread"] = threading.Thread(target=self._parallel_qa_worker,
+                                        args=(par,), daemon=True,
+                                        name="parallel-qa")
+        par["thread"].start()
+        self._parallel = par
+        self.log(f"parallel QA enabled: finished sprites stream to {llm_url} "
+                 "while SDXL renders on Alienware")
+        return par
+
+    def _enqueue_png(self, par: dict, cat: str, iid: str, k: int,
+                     wait: float = 5.0) -> bool:
+        path = par["run_dir"] / "output" / "snapped" / cat / f"{iid}_v{k}.png"
+        key = str(path)
+        with self._qa_lock:
+            if key in par["queued_paths"] or par["discard"]:
+                return False
+        if not wait_png_complete(path, timeout=wait):
+            return False
+        with self._qa_lock:
+            if key in par["queued_paths"] or par["discard"]:
+                return False
+            par["queued_paths"].add(key)
+        par["queue"].put((cat, iid, k, path))
+        return True
+
+    def _parallel_on_rendered(self, par: dict, cat: str, iid: str, k: int) -> None:
+        """bake_art.py prints [n/N] cat/id_vk only after the snapped (and
+        banded) PNG is saved, so the file is complete by now; still verify."""
+        if (cat, iid, k) not in par["by_key"] and (None, iid, k) not in par["by_key"]:
+            return
+        self._enqueue_png(par, cat, iid, k)
+
+    def _parallel_catchup_scan(self, par: dict) -> int:
+        """Enqueue any rendered PNG that was not picked up from stdout."""
+        n = 0
+        variants = int(self.state["variants"])
+        for e in par["entries"]:
+            for k in range(variants):
+                if self.cancel_requested:
+                    return n
+                if self._enqueue_png(par, e["category"], e["id"], k, wait=0.5):
+                    n += 1
+        if n:
+            self.log(f"parallel QA catch-up: queued {n} sprite(s) missed from baker output")
+        return n
+
+    @staticmethod
+    def _sort_results(results: list) -> None:
+        results.sort(key=lambda r: (
+            r.get("scores") is None,
+            -(r["scores"]["overall"] if r.get("scores") else 0)))
+
+    def _parallel_qa_worker(self, par: dict) -> None:
+        q = par["queue"]
+        while True:
+            item = q.get()
+            if item is None:
+                return
+            if par["discard"] or self.cancel_requested:
+                continue  # drop unstarted items; keep draining until sentinel
+            cat, iid, k, path = item
+            e = par["by_key"].get((cat, iid, k)) or par["by_key"].get((None, iid, k))
+            if e is None:
+                continue
+            pid = self._pip_id(iid, k)
+            draining = self.state.get("stage") == "visual_qa"
+            if draining:
+                self.state["current_item"] = pid
+            rec, _ = self._score_one(par["run_dir"], e, k)
+            with self._qa_lock:
+                par["results"].append(rec)
+                par["done_keys"].add((iid, k))
+                self._sort_results(par["results"])
+                n = len(par["results"])
+                if rec["scores"] is not None:
+                    self._record_score(pid, rec["scores"])
+                else:
+                    p = self._find_pip(pid)
+                    if p is not None and p.get("status") != "scored":
+                        p["status"] = "rendered"
+                self.state["qa_done"] = n
+                if self.state.get("stage") == "visual_qa":
+                    self._update_rate(n, par["total"])
+                snapshot = list(par["results"])
+            try:
+                write_json_atomic(par["run_dir"] / "results.json", snapshot)
+            except OSError as exc:
+                print(f"[warn] could not persist results.json: {exc}",
+                      file=sys.stderr, flush=True)
+            if rec["scores"] is not None:
+                self.log(f"QA [{n}/{par['total']}] {iid}_v{k}: "
+                         f"{rec['scores']['overall']}/10")
+            else:
+                self.log(f"QA [{n}/{par['total']}] {iid}_v{k}: {rec['error']}")
+
+    def _parallel_pending(self, par: dict) -> int:
+        with self._qa_lock:
+            return max(0, len(par["queued_paths"]) - len(par["results"]))
+
+    def _finish_parallel_qa(self, par: dict, bake_ok: bool) -> None:
+        """After the baker exits: catch-up scan, stop the worker, join it."""
+        if par.get("finished"):
+            return
+        par["finished"] = True
+        th = par["thread"]
+        cancelled = self.cancel_requested
+        if bake_ok and not cancelled:
+            self._parallel_catchup_scan(par)
+            pending = self._parallel_pending(par)
+            if th is not None and th.is_alive() and (pending or not par["queue"].empty()):
+                self.set_stage("visual_qa")
+                self.log(f"rendering finished; waiting for remote QA to drain "
+                         f"({pending} sprite(s) left)")
+        else:
+            par["discard"] = True
+            q = par["queue"]
+            while True:
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    break
+        par["queue"].put(None)
+        if th is not None:
+            while th.is_alive():
+                th.join(timeout=0.5)
+                if self.cancel_requested and not par["discard"]:
+                    par["discard"] = True
+        if cancelled or self.cancel_requested:
+            self.log("parallel QA worker stopped")
+        self._parallel = None
+
+    def _qa_catchup_stage(self, run_dir: Path, entries: list, par: dict) -> None:
+        """Post-render QA for sprites the parallel worker did not score
+        (missed PNG, or a remote LLM error). Keeps already-scored results."""
+        jobs = [(e, k) for e in entries for k in range(self.state["variants"])]
+        with self._qa_lock:
+            results = list(par["results"])
+            done = set(par["done_keys"])
+        failed = {(r["id"], r["variant"]) for r in results
+                  if r.get("scores") is None
+                  and str(r.get("error") or "").startswith("QA failed")}
+        todo = [(e, k) for e, k in jobs
+                if (e["id"], k) not in done or (e["id"], k) in failed]
+        if not todo:
+            self.state["qa_done"] = len(results)
+            self.state["current_item"] = None
+            self.log(f"QA complete in parallel: {len(results)}/{len(jobs)} sprites "
+                     f"handled on {self._llm_url()}")
+            self._persist_state()
+            return
+        self.set_stage("visual_qa")
+        self.state["qa_total"] = len(jobs)
+        self.log(f"QA catch-up: {len(todo)} sprite(s) not scored in parallel, via "
+                 f"{self._llm_url()}")
+        for e, k in todo:
+            if self.cancel_requested:
+                return
+            iid = e["id"]
+            pid = self._pip_id(iid, k)
+            qp = self._find_pip(pid)
+            if qp is not None and qp.get("status") != "scored":
+                qp["status"] = "active"
+            self.state["current_item"] = pid
+            self._persist_state()
+            rec, snapped_exists = self._score_one(run_dir, e, k)
+            with self._qa_lock:
+                results = [r for r in results
+                           if not (r["id"] == iid and r["variant"] == k)]
+                results.append(rec)
+                self._sort_results(results)
+                par["results"] = results
+                snapshot = list(results)
+            if rec["scores"] is not None:
+                self._record_score(pid, rec["scores"])
+                self.log(f"QA [{len(results)}/{len(jobs)}] {iid}_v{k}: "
+                         f"{rec['scores']['overall']}/10")
+            else:
+                self.log(f"QA [{len(results)}/{len(jobs)}] {iid}_v{k}: {rec['error']}")
+                if not snapped_exists:
+                    p = self._find_pip(pid)
+                    if p is not None and p.get("status") != "scored":
+                        p["status"] = "queued"
+            self.state["qa_done"] = len(snapshot)
+            self._update_rate(len(snapshot), len(jobs))
+            write_json_atomic(run_dir / "results.json", snapshot)
+            self._persist_state()
+        self.state["current_item"] = None
 
     def busy(self) -> bool:
         return bool(self.thread and self.thread.is_alive())
@@ -895,4 +1195,4 @@ if __name__ == "__main__":
     print(f"started run {rid}")
     while MANAGER.busy():
         time.sleep(1.0)
-    print(json.dumps(MANAGER.snapshot(), indent=2))
+    print(json.dumps(MANAGER.snapshot(), indent=2))

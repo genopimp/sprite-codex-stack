@@ -96,6 +96,41 @@ New `state.json` fields: `prep_done`, `prep_total`, `current_item`,
 `sprite_pips` (`[{id, status, score}]`; pip ids are `<id>_v<k>` when the run
 has more than one variant). Older runs without these fields still display.
 
+## Parallel render + remote QA (Monolith)
+
+When a **remote** LLM (Monolith or a custom non-local URL) is selected **and**
+its `/health` check is OK before rendering starts, visual QA runs in parallel
+with SDXL:
+
+- `state.json` gets `"parallel_qa": true` and `qa_total = entries x variants`.
+- One background worker thread (`parallel-qa`) reads finished sprites from a
+  queue. `bake_art.py` prints `[n/N] <category>/<id>_v<k> seed=...` only
+  **after** it has saved `output/snapped/<category>/<id>_v<k>.png`, so each
+  progress line queues that PNG (each path at most once). Before queueing, the
+  file must exist and end with the PNG `IEND` chunk; if it exists but is still
+  being written, the harness waits up to 5 s.
+- As Monolith scores each sprite, `results.json` is updated (sorted by overall
+  score), and `qa_done`, `avg_score`, `best_score`, `scored_count`,
+  `last_sprite` and the sprite's pip (`scored`) update live. The log shows
+  `QA [k/N] <id>_v<n>: <score>/10`.
+- When the baker exits cleanly, a catch-up scan queues any rendered PNG that
+  never showed up in stdout (for example variants skipped by `--resume`), then
+  the worker is stopped. If Monolith is still scoring, the stage moves to
+  **Visual QA** while the remaining sprites drain.
+- Afterwards a short catch-up QA pass scores anything still unscored, or
+  retries sprites whose QA call failed. If the remote LLM was unreachable at
+  the start, the normal post-render QA scores everything.
+- On cancel or baker failure, queued-but-unstarted sprites are dropped and the
+  worker thread is joined before the run finishes.
+- **Local** mode is unchanged and strictly sequential (render all, restart
+  local llama-server, QA all), so the RTX 4070 SUPER never shares VRAM.
+
+UI: during a parallel run the Pipeline panel shows a violet **PARALLEL** pill
+and the status line reads `Rendering 12/40 on Alienware · QA'd 9/40 on
+Monolith`. The ranked list and the Mini Neural Core pips refresh while SDXL is
+still rendering, and the core's center shows the live average score with
+`<rendered>R / <QA'd>Q`.
+
 ## Scoring rubric (1-10 integers, from Qwen vision)
 
 | Metric          | Weight | Meaning                                                        |
@@ -154,4 +189,4 @@ harness\
   tests\               unit tests
   runs\<run_id>\       per-run manifest / output / results / state
   uploads\             uploaded source files
-```
+```

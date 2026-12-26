@@ -148,6 +148,10 @@
   #progressline { font-size: 12px; color: var(--text); margin: 0 0 7px; min-height: 17px; word-break: break-word; }
   #progressline .cur { color: var(--accent2); }
   #progressline .cnt { font-variant-numeric: tabular-nums; color: var(--dim); }
+  #progressline .qa { color: #c4b5fd; font-variant-numeric: tabular-nums; }
+  .subpill.parallel { color: #c4b5fd; border-color: #6d5bd0; background: #241f3d; }
+  .subpill.parallel i { background: #a78bfa; box-shadow: 0 0 6px #a78bfa; }
+  .step.parallel { border-color: #6d5bd0; color: #c4b5fd; }
   #progressfill { transition: width .4s, background .6s; }
   #progresstime { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--dim); margin-top: 6px; font-variant-numeric: tabular-nums; }
   #progresstime b { color: var(--text); font-weight: 600; }
@@ -385,6 +389,9 @@ function llmShort(st) {
   if (st.llm_target === "custom") return st.llm_url || "custom LLM";
   return "Local";
 }
+function parallelActive(stage, st) {
+  return !!st.parallel_qa && (stage === "rendering" || stage === "visual_qa" || stage === "starting_qwen");
+}
 function stageProgress(stage, st) {
   // returns {done, total, frac, verb}
   let done = 0, total = 0, verb = "";
@@ -455,14 +462,20 @@ function renderStepper(stage, st) {
     el.appendChild(document.createTextNode(s.label));
     wrap.appendChild(el);
   });
+  if (parallelActive(stage, st)) {
+    wrap.querySelectorAll(".step").forEach(el => {
+      if (el.dataset.step === "qa" && stage === "rendering") el.className += " parallel";
+    });
+  }
   let pill = null;
-  if (stage === "stopping_qwen") pill = "Stopping Qwen (freeing VRAM)";
+  if (parallelActive(stage, st)) pill = "PARALLEL";
+  else if (stage === "stopping_qwen") pill = "Stopping Qwen (freeing VRAM)";
   else if (stage === "starting_qwen") pill = st.llm_target === "monolith" || st.llm_target === "custom"
     ? "Checking " + llmShort(st) + " LLM" : "Starting Qwen";
   else if (bad) pill = STAGE_LABELS[stage] || stage;
   if (pill) {
     const p = document.createElement("span");
-    p.className = "subpill" + (bad ? " bad" : "");
+    p.className = "subpill" + (bad ? " bad" : "") + (pill === "PARALLEL" ? " parallel" : "");
     p.id = "stagesubpill";
     p.innerHTML = "<i></i>";
     p.appendChild(document.createTextNode(pill));
@@ -495,6 +508,28 @@ function renderPipeline(stage, st) {
       if (stage === "preparing_prompts" || stage === "visual_qa") txt += " on " + llmShort(st);
       c.textContent = txt;
       line.appendChild(c);
+    }
+    if (st.parallel_qa && (stage === "rendering" || stage === "visual_qa")) {
+      const qaTotal = st.qa_total || st.render_total || 0;
+      const rDone = st.render_done || 0, rTotal = st.render_total || 0;
+      line.innerHTML = "";
+      const r = document.createElement("span");
+      r.className = "cnt";
+      r.id = "parallelrender";
+      r.textContent = "Rendering " + rDone + "/" + rTotal + " on Alienware";
+      const q = document.createElement("span");
+      q.className = "qa";
+      q.id = "parallelqa";
+      q.textContent = "QA'd " + (st.qa_done || 0) + "/" + qaTotal + " on " + llmShort(st);
+      line.appendChild(r);
+      line.appendChild(document.createTextNode(" \u00b7 "));
+      line.appendChild(q);
+      if (st.current_item && stage === "rendering") {
+        const c = document.createElement("span");
+        c.className = "cur";
+        c.textContent = " \u00b7 " + st.current_item;
+        line.appendChild(c);
+      }
     }
   } else if (stage === "idle") {
     line.textContent = "No run in progress.";
@@ -621,6 +656,14 @@ function renderMiniCore(stage, st, pr) {
   } else if (stage === "preparing_prompts" || stage === "stopping_qwen") {
     center.textContent = Math.round(pr.frac * 100) + "%";
     sub.textContent = "PREP";
+  } else if (stage === "rendering" && st.parallel_qa) {
+    if (typeof st.avg_score === "number") {
+      center.textContent = st.avg_score.toFixed(1) + "\u2605";
+      sub.textContent = (st.render_done || 0) + "R / " + (st.qa_done || 0) + "Q";
+    } else {
+      center.textContent = (st.render_done || 0) + "/" + (st.qa_done || 0);
+      sub.textContent = "REND / QA";
+    }
   } else if (stage === "rendering" || stage === "starting_qwen") {
     center.textContent = Math.round(pr.frac * 100) + "%";
     sub.textContent = "RENDER";
@@ -677,6 +720,8 @@ function fillLegend() {
     legendRow("#22d3ee", true, "Pip \u00b7 cyan", "QA score 6.5 \u2013 7.9", "") +
     legendRow("#fbbf24", true, "Pip \u00b7 amber", "QA score 4.5 \u2013 6.4", "") +
     legendRow("#f43f5e", true, "Pip \u00b7 red", "QA score &lt; 4.5", String(counts.scored || 0) + " scored") +
+    (st.parallel_qa ? legendRow("#a78bfa", false, "Parallel QA", "rendered on Alienware / QA'd on " + llmShort(st),
+      (st.render_done || 0) + "/" + (st.render_total || 0) + " rendered \u00b7 " + (st.qa_done || 0) + "/" + (st.qa_total || st.render_total || 0) + " QA'd") : "") +
     legendRow("#a78bfa", false, "Stage hues", "prep cyan \u00b7 swap amber \u00b7 render orange-magenta \u00b7 QA violet \u00b7 done emerald \u00b7 fail crimson", "");
 }
 (function initLegend() {
@@ -933,4 +978,4 @@ $("btntoggle").addEventListener("click", () => {
 })();
 </script>
 </body>
-</html>
+</html>
