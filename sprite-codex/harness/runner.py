@@ -585,13 +585,17 @@ class RunManager:
 
     def start_refinement(self, sprite_ids=None, variants: int = 2, size=(64, 64),
                          llm_target: str = DEFAULT_LLM_TARGET,
-                         llm_url: str | None = None, generator: str | None = None) -> str:
-        """Start a refinement loop over sprites marked 'loop' in pool.json
-        (or the explicit sprite_ids, minus final/dropped ones).
+                         llm_url: str | None = None, generator: str | None = None,
+                         instance_ids=None) -> str:
+        """Start a refinement loop over the sprite INSTANCES marked 'loop' in
+        pool.json (or the explicit instance_ids / short_ids, minus
+        final/dropped ones). Only the targeted instances are refined. 
 
         Raises ValueError when nothing is selected, RuntimeError when busy."""
         llm_target, llm_url = resolve_llm(llm_target, llm_url)
         generator = comfy_backend.normalize_generator(generator)
+        if instance_ids is not None:
+            sprite_ids = instance_ids
         if sprite_ids is not None:
             if isinstance(sprite_ids, str):
                 sprite_ids = [sprite_ids]
@@ -611,7 +615,8 @@ class RunManager:
             self._log.clear()
             self.proc = None
             self._refine_entries = entries
-            ids = [e["id"] for e in entries]
+            ids = [e["parent_instance_id"] for e in entries]
+            self.state_loop_short = [e.get("parent_short_id") for e in entries]
             self.state = {
                 "run_id": rid,
                 "stage": "preparing_prompts",
@@ -619,6 +624,14 @@ class RunManager:
                 "mode": "refine",
                 "loop_count": len(entries),
                 "loop_ids": ids,
+                "loop_short_ids": list(self.state_loop_short),
+                "loop_instances": [
+                    {"instance_id": e["parent_instance_id"],
+                     "short_id": e.get("parent_short_id"),
+                     "base_id": e.get("base_id"),
+                     "entry_id": e["id"],
+                     "generation": e.get("parent_gen")}
+                    for e in entries],
                 "variants": int(variants),
                 "size": [int(size[0]), int(size[1])],
                 "rewrite": True,
@@ -643,8 +656,11 @@ class RunManager:
                 "parallel_qa": False,
             }
             self._scores = []
-            self.log(f"refinement loop {rid} started for {len(entries)} sprite(s): "
-                     + ", ".join(f"{e['id']} (Gen {e['generation']})" for e in entries))
+            self.log(f"refinement loop {rid} started for {len(entries)} sprite instance(s): "
+                     + ", ".join(
+                         f"{e.get('parent_short_id') or e['parent_instance_id']} "
+                         f"{e.get('parent_sprite_id') or e['id']} (Gen {e['parent_gen']} -> Gen {e['generation']})"
+                         for e in entries))
             self.log(f"Generator: {comfy_backend.GENERATOR_LABELS.get(generator, generator)}")
             self.log(f"LLM: {LLM_LABELS.get(llm_target, llm_target)} at {llm_url}"
                      + (" (Alienware llama-server will not be restarted)"
@@ -891,15 +907,15 @@ class RunManager:
                 if refined and refined.strip() != prev.strip():
                     e["sdxl_prompt"] = refined
                     e["refinement_note"] = "refined from QA feedback"
-                    self.log(f"  {e['id']} (Gen {gen}): refined from QA feedback")
+                    self.log(f"  {e.get('parent_short_id') or ''} {e['id']} (Gen {gen}): refined from QA feedback")
                 elif refined:
                     e["sdxl_prompt"] = refined
                     e["refinement_note"] = "refined from QA feedback (unchanged)"
-                    self.log(f"  {e['id']} (Gen {gen}): refined from QA feedback (unchanged)")
+                    self.log(f"  {e.get('parent_short_id') or ''} {e['id']} (Gen {gen}): refined from QA feedback (unchanged)")
                 else:
                     e["sdxl_prompt"] = prev
                     e["refinement_note"] = "refinement failed; kept previous prompt"
-                    self.log(f"  {e['id']} (Gen {gen}): refinement failed, keeping previous prompt")
+                    self.log(f"  {e.get('parent_short_id') or ''} {e['id']} (Gen {gen}): refinement failed, keeping previous prompt")
             else:
                 e["sdxl_prompt"] = prev
                 e["refinement_note"] = "LLM offline; kept previous prompt"
@@ -1232,6 +1248,11 @@ class RunManager:
             rec["parent_variant"] = e.get("parent_variant")
             rec["refinement_note"] = e.get("refinement_note")
             rec["user_note"] = e.get("user_note") or None
+        if e.get("base_id"):
+            rec["base_id"] = e.get("base_id")
+        if e.get("parent_instance_id"):
+            rec["parent_instance_id"] = e.get("parent_instance_id")
+        lineage.stamp_record_ids(rec, e, self.state.get("run_id"))
         snapped_exists = snapped.exists()
         if not snapped_exists:
             rec["error"] = "snapped PNG missing (render skipped or failed)"

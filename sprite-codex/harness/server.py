@@ -15,10 +15,10 @@ Serves harness\\static\\index.html plus a small JSON API:
   POST /api/upload         -> multipart file OR raw body + X-Filename
   GET  /api/sources        -> quick-picks + repo source files + uploads
   GET  /media/<run>/<path> -> safe sprite PNGs from runs/<run>/output/...
-  GET  /api/pool           -> curation pool + lineage (backfills past runs)
-  GET  /api/lineage/<id>   -> ordered Gen 1 -> Gen 2 -> ... chain for a sprite
-  POST /api/curation       -> {id, status, run_id?, variant?, user_note?}
-  POST /api/refine         -> {sprite_ids?, variants?, size?, llm_target?, llm_url?}
+  GET  /api/pool?filter=   -> per-instance pool (active|loop|final|dropped|all)
+  GET  /api/lineage/<base_id> -> whole family of instances grouped by generation
+  POST /api/curation       -> {instance_id|short_id, status, user_note?}
+  POST /api/refine         -> {instance_ids?, variants?, size?, llm_target?, llm_url?}
 
 Path handling rejects ".." and absolute paths; nothing outside
 harness\\runs (images) or harness\\static (assets) is ever served.
@@ -303,49 +303,67 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             return lineage.get_store(runs_dir)
 
         def _api_pool(self):
-            pool = self._store().get_pool(backfill=True)
+            query = parse_qs(urlparse(self.path).query)
+            flt = (query.get("filter") or [None])[0]
+            if flt and str(flt).lower() not in ("active", "loop", "final", "dropped",
+                                                "unreviewed", "all"):
+                return self._send_error_json(
+                    400, "filter must be one of active, loop, final, dropped, all")
+            pool = self._store().get_pool(backfill=True, filter=flt)
             pool["run_active"] = bool(getattr(manager, "busy", lambda: False)())
             self._send_json(pool)
 
-        def _api_lineage(self, sprite_id: str):
-            sprite_id = unquote(sprite_id).strip().strip("/")
-            if not sprite_id or "/" in sprite_id or ".." in sprite_id or chr(92) in sprite_id:
+        def _api_lineage(self, key: str):
+            key = unquote(key).strip().strip("/")
+            if not key or ".." in key or chr(92) in key or key.count("/") > 1:
                 return self._send_error_json(400, "invalid sprite id")
-            data = self._store().get_lineage(sprite_id)
+            data = self._store().get_lineage(key)
             if data is None:
-                return self._send_error_json(404, f"unknown sprite '{sprite_id}'")
+                return self._send_error_json(404, f"unknown sprite family '{key}'")
             self._send_json(data)
 
         def _api_curation(self):
             body = _read_json_body(self)
-            sid = str(body.get("id") or "").strip()
-            if not sid:
-                return self._send_error_json(400, "sprite id is required")
-            status = body.get("status")
             store = self._store()
             try:
+                store.backfill()
+                target = store.resolve_curation_target(
+                    instance_id=body.get("instance_id"),
+                    short_id=body.get("short_id"),
+                    base_id=body.get("base_id"),
+                    legacy_id=body.get("id"),
+                    run_id=body.get("run_id"),
+                    variant=body.get("variant"))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            except KeyError as exc:
+                return self._send_error_json(404, f"unknown sprite instance {exc}")
+            status = body.get("status")
+            try:
                 if status in (None, "") and "user_note" in body:
-                    store.backfill()
-                    sprite = store.set_note(sid, body.get("user_note") or "")
+                    inst = store.set_note(target, body.get("user_note") or "")
                 else:
-                    sprite = store.set_status(
-                        sid, status, run_id=body.get("run_id"),
-                        variant=body.get("variant"),
-                        user_note=body.get("user_note"))
+                    inst = store.set_status(target, status, user_note=body.get("user_note"))
             except ValueError as exc:
                 return self._send_error_json(400, str(exc))
             except KeyError:
-                return self._send_error_json(404, f"unknown sprite '{sid}'")
+                return self._send_error_json(404, f"unknown sprite instance '{target}'")
             pool = store.get_pool(backfill=False)
-            self._send_json({"ok": True, "sprite": sprite, "counts": pool["counts"]})
+            self._send_json({"ok": True, "instance": inst, "sprite": inst,
+                             "counts": pool["counts"],
+                             "family_counts": pool["family_counts"]})
 
         def _api_refine(self):
             if getattr(manager, "busy", lambda: False)():
                 return self._send_error_json(409, "a run is already active")
             body = _read_json_body(self)
-            sprite_ids = body.get("sprite_ids")
-            if sprite_ids is not None and not isinstance(sprite_ids, list):
-                return self._send_error_json(400, "sprite_ids must be a list")
+            instance_ids = body.get("instance_ids")
+            if instance_ids is None:
+                instance_ids = body.get("short_ids")
+            if instance_ids is None:
+                instance_ids = body.get("sprite_ids")
+            if instance_ids is not None and not isinstance(instance_ids, list):
+                return self._send_error_json(400, "instance_ids must be a list")
             variants = _parse_variants(body.get("variants"), 2)
             size = _parse_size(body.get("size"), (64, 64))
             try:
@@ -361,7 +379,7 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             if start_ref is None:
                 return self._send_error_json(501, "refinement not supported")
             try:
-                run_id = start_ref(sprite_ids=sprite_ids, variants=variants, size=size,
+                run_id = start_ref(sprite_ids=instance_ids, variants=variants, size=size,
                                    llm_target=llm_target, llm_url=llm_url,
                                    generator=generator)
             except RuntimeError as exc:
@@ -371,11 +389,15 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             except Exception as exc:  # noqa: BLE001
                 return self._send_error_json(500, f"refine failed: {exc}")
             count = None
+            loop_instances = None
             try:
-                count = (getattr(manager, "state", {}) or {}).get("loop_count")
+                st = getattr(manager, "state", {}) or {}
+                count = st.get("loop_count")
+                loop_instances = st.get("loop_instances")
             except Exception:  # noqa: BLE001
                 pass
             self._send_json({"ok": True, "run_id": run_id, "count": count,
+                             "instances": loop_instances,
                              "variants": variants, "size": list(size),
                              "llm_target": llm_target, "llm_url": llm_url,
                              "generator": generator})

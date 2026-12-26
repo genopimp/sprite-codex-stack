@@ -349,9 +349,11 @@ class TestComfyRuns(RunBase):
         self.assertNotIn("start_llama", kinds)
         self.assertNotIn("free", kinds)  # remote mode: no local llama to protect
         pool = lineage.get_store(mgr.runs_dir).get_pool()
-        gens = [g for sp in pool["sprites"] for g in sp["generations"]]
+        gens = pool["instances"]
         self.assertEqual(len(gens), 4)
         self.assertTrue(all(g.get("generator") == "comfyui_flux2_klein" for g in gens))
+        self.assertTrue(all(g.get("short_id", "").startswith("SP-") for g in gens))
+        self.assertEqual(len({g["short_id"] for g in gens}), 4)
 
     def test_parallel_qa_scores_first_sprite_before_last_render(self):
         first_qa = threading.Event()
@@ -411,7 +413,9 @@ class TestComfyRuns(RunBase):
             baker=self._sdxl_baker())
         self.assertEqual(state["stage"], "done", state.get("error"))
         store = lineage.get_store(mgr.runs_dir)
-        store.set_status("skull_knight", "loop")
+        skull = [x for x in store.get_pool()["instances"] if x["base_id"] == "skull_knight"]
+        self.assertEqual(len(skull), 1)
+        store.set_status(skull[0]["instance_id"], "loop")
         self.comfy.prompts.clear()
         mgr2, state2, results2 = self.run_with(
             lambda m: m.start_refinement(variants=1, llm_target="monolith",
@@ -423,8 +427,9 @@ class TestComfyRuns(RunBase):
         self.assertEqual(results2[0]["generator"], "comfyui_flux2_klein")
         self.assertEqual(results2[0]["generation"], 2)
         pool = lineage.get_store(mgr2.runs_dir).get_pool()
-        gens = sorted(next(sp for sp in pool["sprites"] if sp["id"] == "skull_knight")["generations"], key=lambda g: g["gen"])
+        gens = sorted([x for x in pool["instances"] if x["base_id"] == "skull_knight"], key=lambda g: g["generation"])
         self.assertEqual([g["generator"] for g in gens], ["sdxl", "comfyui_flux2_klein"])
+        self.assertEqual(gens[1]["parent_instance_id"], gens[0]["instance_id"])
 
     def _sdxl_baker(self):
         class B:

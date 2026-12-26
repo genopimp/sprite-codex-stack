@@ -84,19 +84,31 @@ class TestLineageStore(TmpBase):
             result("20261226_144304", "mirrorback_doppel", 1, 7.4),
         ])
 
-    def test_backfill_creates_gen1_and_pool_file(self):
+    @staticmethod
+    def iid(run, sid, v):
+        return f"{run}:{sid}_v{v}"
+
+    def by_iid(self, pool=None):
+        pool = pool or self.store.get_pool()
+        return {x["instance_id"]: x for x in pool["instances"]}
+
+    def test_backfill_creates_one_instance_per_rendered_variant(self):
         self.seed()
         pool = self.store.get_pool()
         self.assertTrue((self.runs / "pool.json").exists())
-        ids = {s["id"] for s in pool["sprites"]}
-        self.assertEqual(ids, {"mycelial_cantor", "reliquary_ooze", "mirrorback_doppel"})
-        mc = next(s for s in pool["sprites"] if s["id"] == "mycelial_cantor")
-        self.assertEqual(len(mc["generations"]), 2)
-        self.assertTrue(all(g["gen"] == 1 for g in mc["generations"]))
-        self.assertEqual(mc["status"], "unreviewed")
-        self.assertEqual(mc["latest"]["variant"], 1)  # best-scoring variant of gen 1
-        self.assertEqual(pool["counts"], {"active": 3, "loop": 0, "final": 0,
-                                          "dropped": 0, "unreviewed": 3, "total": 3})
+        self.assertEqual(pool["schema_version"], 2)
+        ids = {x["instance_id"] for x in pool["instances"]}
+        self.assertEqual(ids, {
+            "20261226_144304:mycelial_cantor_v0", "20261226_144304:mycelial_cantor_v1",
+            "20261226_144304:reliquary_ooze_v0", "20261226_144304:mirrorback_doppel_v1"})
+        for x in pool["instances"]:
+            self.assertEqual(x["generation"], 1)
+            self.assertIsNone(x["parent_instance_id"])
+            self.assertEqual(x["status"], "unreviewed")
+            self.assertRegex(x["short_id"], r"^SP-[0-9A-F]{6,}$")
+        self.assertEqual(pool["family_counts"]["mycelial_cantor"], 2)
+        self.assertEqual(pool["counts"], {"active": 4, "loop": 0, "final": 0,
+                                          "dropped": 0, "unreviewed": 4, "total": 4})
 
     def test_backfill_is_idempotent(self):
         self.seed()
@@ -104,113 +116,153 @@ class TestLineageStore(TmpBase):
         before = json.loads((self.runs / "pool.json").read_text())
         self.store.backfill()
         after = json.loads((self.runs / "pool.json").read_text())
-        self.assertEqual(before["sprites"], after["sprites"])
-        self.assertEqual(len(after["sprites"]["mycelial_cantor"]["generations"]), 2)
+        self.assertEqual(before["instances"], after["instances"])
+        self.assertEqual(len(after["instances"]), 4)
 
     def test_backfill_picks_up_new_run_later(self):
         self.seed()
         self.store.get_pool()
         write_run(self.runs, "20261226_160000", [result("20261226_160000", "new_sprite", 0, 6.0)])
         pool = self.store.get_pool()
-        self.assertIn("new_sprite", {s["id"] for s in pool["sprites"]})
+        self.assertIn("new_sprite", {s["base_id"] for s in pool["instances"]})
 
-    def test_status_transitions_and_selected_variant(self):
-        self.seed()
+    def test_sibling_instances_keep_independent_status_and_notes(self):
+        write_run(self.runs, "20261226_144304", [
+            result("20261226_144304", "mycelial_cantor", 0, 4.0),
+            result("20261226_144304", "mycelial_cantor", 1, 5.2),
+            result("20261226_144304", "mycelial_cantor", 2, 6.1),
+        ])
         self.store.get_pool()
-        sp = self.store.set_status("mycelial_cantor", "loop", run_id="20261226_144304",
-                                   variant=1, user_note="more faces in the crown")
-        self.assertEqual(sp["status"], "loop")
-        self.assertEqual(sp["selected_variant"], {"run_id": "20261226_144304", "variant": 1})
-        self.assertEqual(sp["user_note"], "more faces in the crown")
-        sp = self.store.set_status("reliquary_ooze", "final", run_id="20261226_144304", variant=0)
-        self.assertEqual(sp["status"], "final")
-        sp = self.store.set_status("mirrorback_doppel", "dropped")
+        v0 = self.iid("20261226_144304", "mycelial_cantor", 0)
+        v1 = self.iid("20261226_144304", "mycelial_cantor", 1)
+        v2 = self.iid("20261226_144304", "mycelial_cantor", 2)
+        self.store.set_status(v0, "loop", user_note="more faces in the crown")
+        self.store.set_status(v1, "final", user_note="keep this one")
+        sp = self.store.set_status(v2, "dropped")
         self.assertEqual(sp["status"], "dropped")
+        m = self.by_iid()
+        self.assertEqual((m[v0]["status"], m[v0]["user_note"]), ("loop", "more faces in the crown"))
+        self.assertEqual((m[v1]["status"], m[v1]["user_note"]), ("final", "keep this one"))
+        self.assertEqual((m[v2]["status"], m[v2]["user_note"]), ("dropped", ""))
         counts = self.store.get_pool()["counts"]
         self.assertEqual((counts["loop"], counts["final"], counts["dropped"], counts["active"]),
                          (1, 1, 1, 2))
-        sp = self.store.set_status("mirrorback_doppel", "unreviewed")
-        self.assertEqual(sp["status"], "unreviewed")
+        self.assertEqual(len(self.store.get_pool(filter="dropped")["instances"]), 1)
+        self.assertEqual(len(self.store.get_pool(filter="active")["instances"]), 2)
+        self.assertEqual(len(self.store.get_pool(filter="loop")["instances"]), 1)
+        # short_id addresses the same instance
+        self.store.set_status(m[v2]["short_id"].lower(), "unreviewed")
+        self.assertEqual(self.store.get_instance(v2)["status"], "unreviewed")
         # persisted across store instances
-        again = lineage.LineageStore(self.runs).get_sprite("mycelial_cantor")
+        again = lineage.LineageStore(self.runs).get_instance(v0)
         self.assertEqual(again["status"], "loop")
         with self.assertRaises(ValueError):
-            self.store.set_status("mycelial_cantor", "maybe")
+            self.store.set_status(v0, "maybe")
         with self.assertRaises(KeyError):
-            self.store.set_status("nope", "loop")
+            self.store.set_status("nope:none_v0", "loop")
 
     def test_status_survives_backfill_of_changed_results(self):
         self.seed()
         self.store.get_pool()
-        self.store.set_status("reliquary_ooze", "final")
+        ro = self.iid("20261226_144304", "reliquary_ooze", 0)
+        self.store.set_status(ro, "final")
         write_run(self.runs, "20261226_144304", [
             result("20261226_144304", "reliquary_ooze", 0, 4.1),
         ], stage="visual_qa")
-        sp = self.store.get_pool()["sprites"]
-        ro = next(s for s in sp if s["id"] == "reliquary_ooze")
-        self.assertEqual(ro["status"], "final")
+        self.assertEqual(self.store.get_pool() and self.by_iid()[ro]["status"], "final")
 
     def _add_chain(self):
         self.seed()
         self.store.get_pool()
-        self.store.set_status("mycelial_cantor", "loop", run_id="20261226_144304", variant=1)
-        self.store.record_result("20261226_150000", result(
-            "20261226_150000", "mycelial_cantor", 0, 6.6, prompt="gen2 prompt",
-            generation=2, parent_gen=1, parent_run_id="20261226_144304", parent_variant=1))
-        self.store.record_result("20261226_150000", result(
-            "20261226_150000", "mycelial_cantor", 1, 6.0, prompt="gen2 prompt",
-            generation=2, parent_gen=1, parent_run_id="20261226_144304", parent_variant=1))
-        self.store.set_status("mycelial_cantor", "loop", run_id="20261226_150000", variant=0)
+        p1 = self.iid("20261226_144304", "mycelial_cantor", 1)
+        self.store.set_status(p1, "loop")
+        for v, sc in ((0, 6.6), (1, 6.0)):
+            self.store.record_result("20261226_150000", result(
+                "20261226_150000", "mycelial_cantor_g2_0", v, sc, prompt="gen2 prompt",
+                base_id="mycelial_cantor", generation=2, parent_gen=1,
+                parent_run_id="20261226_144304", parent_variant=1, parent_instance_id=p1))
+        p2 = self.iid("20261226_150000", "mycelial_cantor_g2_0", 0)
+        self.store.set_status(p2, "loop")
         self.store.record_result("20261226_153000", result(
-            "20261226_153000", "mycelial_cantor", 0, 6.3, prompt="gen3 prompt",
-            generation=3, parent_gen=2, parent_run_id="20261226_150000", parent_variant=0))
+            "20261226_153000", "mycelial_cantor_g3_0", 0, 6.3, prompt="gen3 prompt",
+            base_id="mycelial_cantor", generation=3, parent_gen=2,
+            parent_run_id="20261226_150000", parent_variant=0, parent_instance_id=p2))
 
-    def test_lineage_chain_and_score_delta(self):
+    def test_family_lineage_returns_all_instances_with_parents_and_deltas(self):
         self._add_chain()
         lin = self.store.get_lineage("mycelial_cantor")
-        chain = lin["chain"]
-        self.assertEqual([c["gen"] for c in chain], [1, 2, 3])
-        self.assertEqual([(c["run_id"], c["variant"]) for c in chain],
-                         [("20261226_144304", 1), ("20261226_150000", 0), ("20261226_153000", 0)])
-        self.assertIsNone(chain[0]["score_delta"])
-        self.assertAlmostEqual(chain[1]["score_delta"], 1.4)
-        self.assertAlmostEqual(chain[2]["score_delta"], -0.3)
+        self.assertEqual(lin["base_id"], "mycelial_cantor")
+        self.assertEqual(lin["family_size"], 5)
+        self.assertEqual([(g["generation"], len(g["instances"])) for g in lin["generations"]],
+                         [(1, 2), (2, 2), (3, 1)])
+        m = {x["instance_id"]: x for x in lin["instances"]}
+        g2 = m["20261226_150000:mycelial_cantor_g2_0_v0"]
+        g2b = m["20261226_150000:mycelial_cantor_g2_0_v1"]
+        g3 = m["20261226_153000:mycelial_cantor_g3_0_v0"]
+        self.assertEqual(g2["parent_instance_id"], "20261226_144304:mycelial_cantor_v1")
+        self.assertEqual(g2b["parent_instance_id"], "20261226_144304:mycelial_cantor_v1")
+        self.assertEqual(g3["parent_instance_id"], "20261226_150000:mycelial_cantor_g2_0_v0")
+        self.assertEqual(g3["parent_short_id"], g2["short_id"])
+        self.assertIsNone(m["20261226_144304:mycelial_cantor_v1"]["score_delta"])
+        self.assertAlmostEqual(g2["score_delta"], 1.4)
+        self.assertAlmostEqual(g2b["score_delta"], 0.8)
+        self.assertAlmostEqual(g3["score_delta"], -0.3)
         self.assertEqual(lin["latest_gen"], 3)
-        sp = self.store.get_sprite("mycelial_cantor")
-        self.assertEqual(sp["n_generations"], 3)
-        self.assertTrue(sp["ready_to_review"] is False or sp["status"] == "loop")
+        # lineage can also be opened from an instance id or short id
+        self.assertEqual(self.store.get_lineage(g3["instance_id"])["family_size"], 5)
+        self.assertEqual(self.store.get_lineage(g3["short_id"])["focus_instance_id"], g3["instance_id"])
+        self.assertIsNone(self.store.get_lineage("unknown_family"))
 
-    def test_loop_candidates_use_selected_variant_and_skip_final_dropped(self):
+    def test_loop_candidates_only_looped_instances_and_skip_final_dropped(self):
         self.seed()
         self.store.get_pool()
-        self.store.set_status("mycelial_cantor", "loop", run_id="20261226_144304", variant=1,
-                              user_note="spore crown")
-        self.store.set_status("reliquary_ooze", "final")
-        self.store.set_status("mirrorback_doppel", "dropped")
+        v1 = self.iid("20261226_144304", "mycelial_cantor", 1)
+        self.store.set_status(v1, "loop", user_note="spore crown")
+        self.store.set_status(self.iid("20261226_144304", "reliquary_ooze", 0), "final")
+        self.store.set_status(self.iid("20261226_144304", "mirrorback_doppel", 1), "dropped")
         ents = self.store.loop_candidates()
-        self.assertEqual([e["id"] for e in ents], ["mycelial_cantor"])
+        self.assertEqual([e["parent_instance_id"] for e in ents], [v1])
         e = ents[0]
+        self.assertEqual(e["base_id"], "mycelial_cantor")
+        self.assertEqual(e["id"], "mycelial_cantor_g2_0")
         self.assertEqual(e["previous_prompt"], "Front-facing mushroom priest")
         self.assertEqual(e["previous_qa"]["overall"], 5.2)
         self.assertEqual(e["parent_variant"], 1)
         self.assertEqual(e["parent_gen"], 1)
         self.assertEqual(e["generation"], 2)
         self.assertEqual(e["user_note"], "spore crown")
+        self.assertTrue(e["parent_short_id"].startswith("SP-"))
         # explicit ids still exclude final/dropped
-        self.assertEqual(self.store.loop_candidates(["reliquary_ooze", "mirrorback_doppel"]), [])
-        self.assertEqual([x["id"] for x in self.store.loop_candidates(["reliquary_ooze", "mycelial_cantor"])],
-                         ["mycelial_cantor"])
+        self.assertEqual(self.store.loop_candidates([
+            self.iid("20261226_144304", "reliquary_ooze", 0),
+            self.iid("20261226_144304", "mirrorback_doppel", 1)]), [])
+        self.assertEqual([x["parent_instance_id"] for x in self.store.loop_candidates(
+            [self.iid("20261226_144304", "reliquary_ooze", 0), v1])], [v1])
+
+    def test_loop_candidates_two_siblings_get_unique_entry_ids(self):
+        self.seed()
+        self.store.get_pool()
+        a = self.iid("20261226_144304", "mycelial_cantor", 0)
+        b = self.iid("20261226_144304", "mycelial_cantor", 1)
+        self.store.set_status(a, "loop")
+        self.store.set_status(b, "loop")
+        ents = self.store.loop_candidates()
+        self.assertEqual(len(ents), 2)
+        self.assertEqual(len({e["id"] for e in ents}), 2)
+        self.assertEqual({e["parent_instance_id"] for e in ents}, {a, b})
 
     def test_finish_loop_resets_only_loop(self):
         self.seed()
         self.store.get_pool()
-        self.store.set_status("mycelial_cantor", "loop")
-        self.store.set_status("reliquary_ooze", "final")
-        self.store.finish_loop(["mycelial_cantor", "reliquary_ooze"], "r")
-        self.assertEqual(self.store.get_sprite("mycelial_cantor")["status"], "unreviewed")
-        self.assertEqual(self.store.get_sprite("reliquary_ooze")["status"], "final")
+        mc = self.iid("20261226_144304", "mycelial_cantor", 1)
+        ro = self.iid("20261226_144304", "reliquary_ooze", 0)
+        self.store.set_status(mc, "loop")
+        self.store.set_status(ro, "final")
+        self.store.finish_loop([mc, ro], "r")
+        self.assertEqual(self.store.get_instance(mc)["status"], "unreviewed")
+        self.assertEqual(self.store.get_instance(ro)["status"], "final")
 
-    def test_concurrent_records_do_not_lose_generations(self):
+    def test_concurrent_records_do_not_lose_instances(self):
         errs = []
 
         def worker(i):
@@ -227,12 +279,68 @@ class TestLineageStore(TmpBase):
         self.assertEqual(errs, [])
         pool = self.store.get_pool()
         self.assertEqual(pool["counts"]["total"], 20)
+        self.assertEqual(len({x["short_id"] for x in pool["instances"]}), 20)
 
     def test_corrupt_pool_is_rebuilt_from_runs(self):
         self.seed()
         (self.runs / "pool.json").write_text("{not json", encoding="utf-8")
         pool = self.store.get_pool()
-        self.assertEqual(pool["counts"]["total"], 3)
+        self.assertEqual(pool["counts"]["total"], 4)
+
+    def test_every_instance_gets_unique_short_id(self):
+        self.seed()
+        pool = self.store.get_pool()
+        shorts = [x["short_id"] for x in pool["instances"]]
+        self.assertTrue(all(shorts))
+        self.assertEqual(len(set(shorts)), len(shorts))
+        for x in pool["instances"]:
+            self.assertEqual(x["short_id"], lineage.short_id_for(x["instance_id"]))
+        # persisted
+        raw = json.loads((self.runs / "pool.json").read_text())
+        self.assertTrue(all(v.get("short_id") for v in raw["instances"].values()))
+
+    def test_legacy_v1_pool_migrates_to_instances(self):
+        self.seed()
+        legacy = {
+            "version": 1,
+            "sprites": {
+                "mycelial_cantor": {
+                    "id": "mycelial_cantor", "name": "Mycelial Cantor", "category": "class",
+                    "description": "d", "status": "loop", "user_note": "smoky halo",
+                    "selected_variant": {"run_id": "20261226_144304", "variant": 1},
+                    "generations": [
+                        {"gen": 1, "run_id": "20261226_144304", "variant": 0, "scores": None},
+                        {"gen": 1, "run_id": "20261226_144304", "variant": 1,
+                         "sdxl_prompt": "Front-facing mushroom priest",
+                         "scores": {"overall": 5.2}},
+                    ],
+                },
+                "reliquary_ooze": {
+                    "id": "reliquary_ooze", "name": "Reliquary Ooze", "category": "class",
+                    "description": "d", "status": "final", "user_note": "",
+                    "selected_variant": None,
+                    "generations": [{"gen": 1, "run_id": "20261226_144304", "variant": 0,
+                                     "scores": {"overall": 3.7}}],
+                },
+            },
+            "ingested_runs": {},
+        }
+        (self.runs / "pool.json").write_text(json.dumps(legacy), encoding="utf-8")
+        pool = self.store.get_pool()
+        self.assertEqual(pool["schema_version"], 2)
+        m = self.by_iid(pool)
+        self.assertEqual(len(m), 4)  # includes mirrorback from disk backfill
+        v1 = m["20261226_144304:mycelial_cantor_v1"]
+        v0 = m["20261226_144304:mycelial_cantor_v0"]
+        self.assertEqual((v1["status"], v1["user_note"]), ("loop", "smoky halo"))
+        self.assertEqual((v0["status"], v0["user_note"]), ("unreviewed", ""))
+        self.assertEqual(m["20261226_144304:reliquary_ooze_v0"]["status"], "final")
+        raw = json.loads((self.runs / "pool.json").read_text())
+        self.assertEqual(raw["schema_version"], 2)
+        self.assertNotIn("sprites", raw)
+        # second load is stable
+        again = lineage.LineageStore(self.runs).get_pool()
+        self.assertEqual(again["counts"], pool["counts"])
 
 
 # ------------------------------------------------------------ refine_prompt
@@ -331,11 +439,11 @@ class TestRefinementRun(TmpBase):
             result("20261226_144304", "lodestone_hermit", 0, 4.7),
         ])
         self.store.get_pool()
-        self.store.set_status("mycelial_cantor", "loop", run_id="20261226_144304", variant=1,
+        self.store.set_status("20261226_144304:mycelial_cantor_v1", "loop",
                               user_note="more faces")
-        self.store.set_status("lodestone_hermit", "loop")
-        self.store.set_status("reliquary_ooze", "final")
-        self.store.set_status("mirrorback_doppel", "dropped")
+        self.store.set_status("20261226_144304:lodestone_hermit_v0", "loop")
+        self.store.set_status("20261226_144304:reliquary_ooze_v0", "final")
+        self.store.set_status("20261226_144304:mirrorback_doppel_v1", "dropped")
         self.refine_calls = []
         self.qa_urls = []
         self.bakers = []
@@ -399,9 +507,10 @@ class TestRefinementRun(TmpBase):
         self.assertEqual(state["mode"], "refine")
         self.assertEqual(state["loop_count"], 2)
         entries = json.loads((self.runs / rid / "entries.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(e["id"] for e in entries), ["lodestone_hermit", "mycelial_cantor"])
+        self.assertEqual(sorted(e["base_id"] for e in entries), ["lodestone_hermit", "mycelial_cantor"])
+        self.assertEqual(len({e["id"] for e in entries}), 2)
         manifest = json.loads((self.runs / rid / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(i["id"] for i in manifest["items"]), ["lodestone_hermit", "mycelial_cantor"])
+        self.assertEqual(sorted(i["id"] for i in manifest["items"]), sorted(e["id"] for e in entries))
         self.assertNotEqual(manifest["base_seed"], 3000)
         by_id = {c["prev"]: c for c in self.refine_calls}
         self.assertIn("Front-facing mushroom priest", by_id)
@@ -409,23 +518,24 @@ class TestRefinementRun(TmpBase):
         self.assertEqual(c["qa"]["notes"], "crown faces missing")
         self.assertEqual(c["note"], "more faces")
         pool = json.loads((self.runs / "pool.json").read_text(encoding="utf-8"))
-        mc = pool["sprites"]["mycelial_cantor"]
-        g2 = [g for g in mc["generations"] if g["run_id"] == rid]
+        insts = pool["instances"]
+        g2 = [g for g in insts.values() if g["run_id"] == rid and g["base_id"] == "mycelial_cantor"]
         self.assertEqual(len(g2), 2)
         for g in g2:
-            self.assertEqual(g["gen"], 2)
-            self.assertEqual(g["parent_gen"], 1)
-            self.assertEqual(g["parent_run_id"], "20261226_144304")
-            self.assertEqual(g["parent_variant"], 1)
-            self.assertIn("spore crown faces", g["sdxl_prompt"])
-        self.assertEqual(mc["status"], "unreviewed")
+            self.assertEqual(g["generation"], 2)
+            self.assertEqual(g["parent_instance_id"], "20261226_144304:mycelial_cantor_v1")
+            self.assertIn("spore crown faces", g["prompt"])
+            self.assertEqual(g["status"], "unreviewed")
+            self.assertTrue(g["short_id"].startswith("SP-"))
+        self.assertEqual(insts["20261226_144304:mycelial_cantor_v1"]["status"], "unreviewed")
+        self.assertEqual(insts["20261226_144304:mycelial_cantor_v0"]["status"], "unreviewed")
         lin = self.store.get_lineage("mycelial_cantor")
-        self.assertEqual([x["gen"] for x in lin["chain"]], [1, 2])
-        self.assertAlmostEqual(lin["chain"][1]["score_delta"], 1.8)
-        self.assertEqual(pool["sprites"]["lodestone_hermit"]["status"], "unreviewed")
-        self.assertEqual(pool["sprites"]["reliquary_ooze"]["status"], "final")
-        self.assertEqual(pool["sprites"]["mirrorback_doppel"]["status"], "dropped")
-        self.assertTrue(self.store.get_sprite("mycelial_cantor")["ready_to_review"])
+        child = next(x for x in lin["instances"] if x["run_id"] == rid and x["variant"] == 0)
+        self.assertEqual(child["generation"], 2)
+        self.assertAlmostEqual(child["score_delta"], 1.8)
+        self.assertEqual(insts["20261226_144304:lodestone_hermit_v0"]["status"], "unreviewed")
+        self.assertEqual(insts["20261226_144304:reliquary_ooze_v0"]["status"], "final")
+        self.assertEqual(insts["20261226_144304:mirrorback_doppel_v1"]["status"], "dropped")
         log = "\n".join(state.get("log", []))
         self.assertIn("(Gen 2): refined from QA feedback", log)
 
@@ -444,8 +554,8 @@ class TestRefinementRun(TmpBase):
         self.assertEqual(self.started_llama, [])
 
     def test_no_loop_sprites_raises(self):
-        self.store.set_status("mycelial_cantor", "unreviewed")
-        self.store.set_status("lodestone_hermit", "unreviewed")
+        self.store.set_status("20261226_144304:mycelial_cantor_v1", "unreviewed")
+        self.store.set_status("20261226_144304:lodestone_hermit_v0", "unreviewed")
         mgr = runner.RunManager(self.runs)
         with self.assertRaises(ValueError):
             mgr.start_refinement()
@@ -464,10 +574,11 @@ class TestRefinementRun(TmpBase):
         finally:
             for p in ps:
                 p.stop()
-        sp = self.store.get_sprite("alpha_imp")
+        sp = self.store.get_instance(f"{rid}:alpha_imp_v0")
         self.assertIsNotNone(sp)
-        self.assertEqual(sp["generations"][0]["gen"], 1)
-        self.assertEqual(sp["generations"][0]["run_id"], rid)
+        self.assertEqual(sp["generation"], 1)
+        self.assertEqual(sp["run_id"], rid)
+        self.assertTrue(sp["short_id"].startswith("SP-"))
 
 
 # ------------------------------------------------------------ server API
@@ -511,19 +622,22 @@ class TestRefinementApi(TmpBase):
 
     def test_curation_and_lineage(self):
         self.req("GET", "/api/pool")
-        code, data = self.req("POST", "/api/curation", {"id": "mycelial_cantor", "status": "loop",
-                                                         "run_id": "20261226_144304", "variant": 1})
+        code, data = self.req("POST", "/api/curation", {"instance_id": "20261226_144304:mycelial_cantor_v1",
+                                                         "status": "loop"})
         self.assertEqual(code, 200)
-        self.assertEqual(data["sprite"]["status"], "loop")
+        self.assertEqual(data["instance"]["status"], "loop")
         self.assertEqual(data["counts"]["loop"], 1)
-        code, data = self.req("POST", "/api/curation", {"id": "mycelial_cantor", "user_note": "brighter"})
+        code, data = self.req("POST", "/api/curation", {"instance_id": "20261226_144304:mycelial_cantor_v1",
+                                                         "user_note": "brighter"})
         self.assertEqual(code, 200)
-        self.assertEqual(data["sprite"]["user_note"], "brighter")
-        self.assertEqual(data["sprite"]["status"], "loop")
+        self.assertEqual(data["instance"]["user_note"], "brighter")
+        self.assertEqual(data["instance"]["status"], "loop")
+        code, pool = self.req("GET", "/api/pool?filter=loop")
+        self.assertEqual([x["instance_id"] for x in pool["instances"]], ["20261226_144304:mycelial_cantor_v1"])
         code, data = self.req("GET", "/api/lineage/mycelial_cantor")
         self.assertEqual(code, 200)
-        self.assertEqual(len(data["chain"]), 1)
-        self.assertEqual(data["chain"][0]["gen"], 1)
+        self.assertEqual(data["family_size"], 1)
+        self.assertEqual(data["generations"][0]["generation"], 1)
         code, _ = self.req("GET", "/api/lineage/unknown_one")
         self.assertEqual(code, 404)
         code, _ = self.req("POST", "/api/curation", {"id": "mycelial_cantor", "status": "bogus"})
@@ -539,7 +653,7 @@ class TestRefinementApi(TmpBase):
         self.assertIn("loop", data["error"])
 
     def test_refine_starts_and_reports(self):
-        self.req("POST", "/api/curation", {"id": "reliquary_ooze", "status": "loop"})
+        self.req("POST", "/api/curation", {"instance_id": "20261226_144304:reliquary_ooze_v0", "status": "loop"})
         started = {}
 
         def fake_start(sprite_ids=None, variants=2, size=(64, 64), llm_target="local", llm_url=None, generator=None):
@@ -567,3 +681,129 @@ class TestRefinementApi(TmpBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------ per-instance refinement scope
+class TestPerInstanceRefinement(TestRefinementRun):
+    test_local_sequential_refinement = None
+    test_monolith_parallel_refinement = None
+    test_no_loop_sprites_raises = None
+    test_normal_batch_run_ingests_gen1 = None
+    def setUp(self):
+        TmpBase.setUp(self)
+        write_run(self.runs, "20261226_144304", [
+            result("20261226_144304", "mycelial_cantor", 0, 4.0, prompt="mushroom priest v0",
+                   notes="too plain"),
+            result("20261226_144304", "mycelial_cantor", 1, 5.2, prompt="Front-facing mushroom priest",
+                   notes="crown faces missing"),
+            result("20261226_144304", "mycelial_cantor", 2, 6.0, prompt="mushroom priest v2"),
+            result("20261226_144304", "reliquary_ooze", 0, 7.0),
+        ])
+        self.store.get_pool()
+        self.refine_calls = []
+        self.qa_urls = []
+        self.bakers = []
+        self.started_llama = []
+
+    def _results(self, rid):
+        return json.loads((self.runs / rid / "results.json").read_text(encoding="utf-8"))
+
+    def test_refine_one_looped_instance_leaves_siblings_alone(self):
+        self.store.set_status("20261226_144304:mycelial_cantor_v1", "loop", user_note="more faces")
+        self.store.set_status("20261226_144304:mycelial_cantor_v2", "final")
+        mgr, rid, state = self.run_refine("monolith")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        self.assertEqual(state["loop_count"], 1)
+        self.assertEqual(state["loop_ids"], ["20261226_144304:mycelial_cantor_v1"])
+        self.assertEqual(len(self.refine_calls), 1)
+        self.assertEqual(self.refine_calls[0]["prev"], "Front-facing mushroom priest")
+        self.assertEqual(self.refine_calls[0]["note"], "more faces")
+        res = self._results(rid)
+        self.assertEqual(len(res), 2)
+        for r in res:
+            self.assertEqual(r["base_id"], "mycelial_cantor")
+            self.assertEqual(r["parent_instance_id"], "20261226_144304:mycelial_cantor_v1")
+            self.assertEqual(r["instance_id"], f"{rid}:{r['id']}_v{r['variant']}")
+            self.assertTrue(r["short_id"].startswith("SP-"))
+            self.assertEqual(r["generation"], 2)
+        pool = {x["instance_id"]: x for x in self.store.get_pool()["instances"]}
+        self.assertEqual(pool["20261226_144304:mycelial_cantor_v1"]["status"], "unreviewed")
+        self.assertEqual(pool["20261226_144304:mycelial_cantor_v0"]["status"], "unreviewed")
+        self.assertEqual(pool["20261226_144304:mycelial_cantor_v2"]["status"], "final")
+        self.assertEqual(self.store.get_pool()["counts"]["loop"], 0)
+        log = "\n".join(state.get("log", []))
+        parent_short = pool["20261226_144304:mycelial_cantor_v1"]["short_id"]
+        self.assertIn(parent_short, log)
+
+    def test_refine_two_looped_siblings_no_collision_exact_parents(self):
+        self.store.set_status("20261226_144304:mycelial_cantor_v0", "loop", user_note="note zero")
+        self.store.set_status("20261226_144304:mycelial_cantor_v1", "loop", user_note="note one")
+        mgr, rid, state = self.run_refine("monolith")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        self.assertEqual(state["loop_count"], 2)
+        notes = sorted(c["note"] for c in self.refine_calls)
+        self.assertEqual(notes, ["note one", "note zero"])
+        entries = json.loads((self.runs / rid / "entries.json").read_text(encoding="utf-8"))
+        self.assertEqual(len({e["id"] for e in entries}), 2)
+        self.assertEqual({e["base_id"] for e in entries}, {"mycelial_cantor"})
+        res = self._results(rid)
+        self.assertEqual(len(res), 4)
+        self.assertEqual(len({r["sprite_id"] for r in res}), 4)
+        self.assertEqual(len({r["instance_id"] for r in res}), 4)
+        self.assertEqual(len({r["short_id"] for r in res}), 4)
+        out = self.runs / rid / "output" / "snapped" / "class"
+        files = sorted(p.name for p in out.glob("*.png"))
+        self.assertEqual(len(files), 4)
+        by_parent = {}
+        for r in res:
+            by_parent.setdefault(r["parent_instance_id"], []).append(r)
+            self.assertTrue((out / f"{r['sprite_id']}.png").exists())
+        self.assertEqual(set(by_parent), {"20261226_144304:mycelial_cantor_v0",
+                                          "20261226_144304:mycelial_cantor_v1"})
+        pool = {x["instance_id"]: x for x in self.store.get_pool()["instances"]}
+        for parent, kids in by_parent.items():
+            self.assertEqual(len(kids), 2)
+            for k in kids:
+                inst = pool[k["instance_id"]]
+                self.assertEqual(inst["parent_instance_id"], parent)
+                self.assertEqual(inst["parent_short_id"], pool[parent]["short_id"])
+                self.assertEqual(inst["base_id"], "mycelial_cantor")
+                self.assertEqual(inst["generation"], 2)
+        lin = self.store.get_lineage("mycelial_cantor")
+        self.assertEqual(lin["family_size"], 7)
+        self.assertEqual([(g["generation"], len(g["instances"])) for g in lin["generations"]],
+                         [(1, 3), (2, 4)])
+
+    def test_refine_explicit_instance_ids_and_short_ids(self):
+        pool = {x["instance_id"]: x for x in self.store.get_pool()["instances"]}
+        short = pool["20261226_144304:mycelial_cantor_v2"]["short_id"]
+        mgr, rid, state = self.run_refine("monolith", instance_ids=[short])
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        self.assertEqual(state["loop_ids"], ["20261226_144304:mycelial_cantor_v2"])
+        res = self._results(rid)
+        self.assertTrue(res)
+        self.assertTrue(all(r["parent_instance_id"] == "20261226_144304:mycelial_cantor_v2" for r in res))
+
+    def test_fresh_run_results_carry_unique_short_ids(self):
+        src = self.tmp / "d.json"
+        src.write_text(json.dumps([
+            {"id": "alpha_imp", "category": "item", "description": "a small alpha imp"},
+            {"id": "beta_imp", "category": "item", "description": "a small beta imp"},
+        ]), encoding="utf-8")
+        mgr = runner.RunManager(self.runs)
+        ps = self.patches()
+        for p in ps:
+            p.start()
+        try:
+            rid = mgr.start(str(src), variants=2, rewrite=False)
+            mgr.thread.join(timeout=40)
+        finally:
+            for p in ps:
+                p.stop()
+        res = self._results(rid)
+        self.assertEqual(len(res), 4)
+        for r in res:
+            self.assertEqual(r["instance_id"], f"{rid}:{r['id']}_v{r['variant']}")
+            self.assertEqual(r["short_id"], lineage.short_id_for(r["instance_id"]))
+            self.assertEqual(r["base_id"], r["id"])
+        self.assertEqual(len({r["short_id"] for r in res}), 4)

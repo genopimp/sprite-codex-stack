@@ -209,6 +209,25 @@
   #btnrefine:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
   .badges { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
   .badge { font-size: 10px; letter-spacing: .6px; font-weight: 700; padding: 1px 7px; border-radius: 20px; border: 1px solid var(--line); color: var(--dim); background: #14141c; }
+  .sid { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; font-weight: 700; letter-spacing: .4px;
+    color: #fef3c7; background: #2a2410; border: 1px solid #a16207; border-radius: 4px; padding: 0 5px; }
+  .sid.small { font-size: 10px; }
+  .badge.family { color: #ddd6fe; border-color: #4c3f8a; }
+  .badge.from { color: #fde68a; border-color: #854d0e; }
+  .gencard { width: 150px; }
+  .gencard.st-loop { border-color: #22d3ee; }
+  .gencard.st-final { border-color: #fcd34d; }
+  .gencard.st-dropped { opacity: .6; }
+  .gencol { flex-direction: column; }
+  .genlabel { font-size: 10.5px; color: #c4b5fd; font-weight: 700; }
+  .gencol { display: flex; }
+  .gsub { color: var(--dim); font-size: 9.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .gfrom { font-size: 10px; color: #fde68a; margin-top: 2px; }
+  .gfrom.root { color: var(--dim); }
+  .gb { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+  .curate.compact { gap: 3px; margin-top: 5px; }
+  .curate.compact button { padding: 2px 3px; font-size: 10px; }
+  .savednote { font-size: 10.5px; color: #fde68a; margin-top: 4px; }
   .badge.gen { color: #c4b5fd; border-color: #6d5bd0; }
   .badge.generator { color: #fdba74; border-color: #9a5b2a; opacity: .9; }
   .badge.generator.sdxl { color: #9fb3c8; border-color: #3b4a5c; }
@@ -852,11 +871,24 @@ function renderLog(lines) {
   if (el.textContent !== text) { el.textContent = text; el.scrollTop = el.scrollHeight; }
 }
 
-// ---------------------------------------------------------------- pool curation + lineage
-function poolSprite(id) { return state.pool[id] || null; }
-function genFor(sp, runId, variant) {
-  if (!sp) return null;
-  return (sp.generations || []).find(g => String(g.run_id) === String(runId) && Number(g.variant) === Number(variant)) || null;
+// ---------------------------------------------------------------- pool curation + lineage (per instance)
+function instanceIdOf(rec) {
+  if (!rec) return "";
+  if (rec.instance_id) return rec.instance_id;
+  const sid = rec.sprite_id || (rec.id + "_v" + (rec.variant == null ? 0 : rec.variant));
+  return (rec.run_id || "") + ":" + sid;
+}
+function poolSprite(iid) { return state.pool[iid] || null; }
+function baseOf(rec, inst) {
+  if (inst && inst.base_id) return inst.base_id;
+  if (rec && rec.base_id) return rec.base_id;
+  return rec ? rec.id : "";
+}
+function shortOf(rec, inst) {
+  return (inst && inst.short_id) || (rec && rec.short_id) || "";
+}
+function familyOf(baseId) {
+  return Object.values(state.pool).filter(x => x && x.base_id === baseId);
 }
 function fmtDelta(d) {
   if (typeof d !== "number") return "";
@@ -864,75 +896,99 @@ function fmtDelta(d) {
   return (v > 0 ? "+" : v < 0 ? "\u2212" : "\u00b1") + Math.abs(v).toFixed(1);
 }
 function deltaClass(d) { return d > 0.049 ? "up" : d < -0.049 ? "down" : "flat"; }
-function statusOf(id) { const sp = poolSprite(id); return (sp && sp.status) || "unreviewed"; }
-function passesPoolFilter(id) {
-  const st = statusOf(id);
+function statusOf(iid) { const sp = poolSprite(iid); return (sp && sp.status) || "unreviewed"; }
+function passesPoolFilter(iid) {
+  const st = statusOf(iid);
   const f = state.poolFilter;
   if (f === "all") return true;
   if (f === "active") return st !== "dropped";
   return st === f;
 }
-function badgesHtml(sp, g, rec) {
-  const bits = [];
-  const gen = g ? g.gen : (sp && sp.latest_gen) || null;
-  if (gen) bits.push('<span class="badge gen">Gen ' + gen + "</span>");
-  const d = g ? g.score_delta : (sp ? sp.score_delta : null);
-  if (typeof d === "number") bits.push('<span class="badge delta ' + deltaClass(d) + '" title="Score change vs parent generation">' + fmtDelta(d) + "</span>");
-  const st = sp ? sp.status : "unreviewed";
-  if (st === "loop") bits.push('<span class="badge loop">IN LOOP</span>');
-  else if (st === "final") bits.push('<span class="badge final">FINAL</span>');
-  else if (st === "dropped") bits.push('<span class="badge dropped">DROPPED</span>');
-  if (sp && sp.ready_to_review) bits.push('<span class="badge review">Gen ' + (sp.latest_gen || gen || "") + " &middot; Ready to review</span>");
-  const generator = (g && g.generator) || (rec && rec.generator) || null;
-  if (generator) bits.push('<span class="badge generator' + (generator === "sdxl" ? " sdxl" : "") + '" title="Art generator">' +
-    (generator === "comfyui_flux2_klein" ? "FLUX.2" : (generator === "sdxl" ? "SDXL" : esc(generator))) + "</span>");
-  const sel = sp && sp.selected_variant;
-  if (sel && rec && String(sel.run_id) === String(rec.run_id) && Number(sel.variant) === Number(rec.variant) && (st === "loop" || st === "final"))
-    bits.push('<span class="badge" title="This variant was picked">picked</span>');
-  return bits.length ? '<div class="badges">' + bits.join("") + "</div>" : "";
+function genLabel(g) { return g ? "Gen " + g : ""; }
+function generatorBadge(generator) {
+  if (!generator) return "";
+  return '<span class="badge generator' + (generator === "sdxl" ? " sdxl" : "") + '" title="Art generator">' +
+    (generator === "comfyui_flux2_klein" ? "FLUX.2" : (generator === "sdxl" ? "SDXL" : esc(generator))) + "</span>";
 }
-function curateHtml(id, runId, variant) {
-  const st = statusOf(id);
-  const sp = poolSprite(id);
-  const attrs = ' data-id="' + esc(id) + '" data-run="' + esc(runId || "") + '" data-variant="' + esc(variant == null ? 0 : variant) + '"';
-  let h = '<div class="curate">' +
-    '<button type="button" class="b-loop' + (st === "loop" ? " on" : "") + '"' + attrs + ' data-status="loop" title="Include in the next refinement loop">Loop</button>' +
-    '<button type="button" class="b-final' + (st === "final" ? " on" : "") + '"' + attrs + ' data-status="final" title="Mark as final (locked, excluded from loops)">Final</button>' +
-    '<button type="button" class="b-drop' + (st === "dropped" ? " on" : "") + '"' + attrs + ' data-status="dropped" title="Drop from the active pool (recoverable under Dropped)">Drop</button>' +
+function shortBadge(shortId, iid) {
+  if (!shortId) return "";
+  return '<span class="sid" title="Unique sprite instance ' + esc(iid || "") + '">' + esc(shortId) + "</span>";
+}
+function statusBadge(st) {
+  if (st === "loop") return '<span class="badge loop">IN LOOP</span>';
+  if (st === "final") return '<span class="badge final">FINAL</span>';
+  if (st === "dropped") return '<span class="badge dropped">DROPPED</span>';
+  return "";
+}
+function badgesHtml(inst, rec) {
+  const bits = [];
+  const sid = shortOf(rec, inst);
+  if (sid) bits.push(shortBadge(sid, instanceIdOf(inst || rec)));
+  const gen = (inst && inst.generation) || (rec && rec.generation) || 1;
+  bits.push('<span class="badge gen">Gen ' + gen + "</span>");
+  const base = baseOf(rec, inst);
+  const fam = (inst && inst.family_size) || familyOf(base).length || 1;
+  bits.push('<span class="badge family" title="Sprites in the ' + esc(base) + ' family">Family (' + fam + ")</span>");
+  const parentShort = (inst && inst.parent_short_id) || (rec && rec.parent_short_id);
+  if (parentShort) bits.push('<span class="badge from" title="Refined from ' + esc((inst && inst.parent_instance_id) || "") + '">from ' + esc(parentShort) + "</span>");
+  const d = inst ? inst.score_delta : null;
+  if (typeof d === "number") bits.push('<span class="badge delta ' + deltaClass(d) + '" title="Score change vs parent sprite">' + fmtDelta(d) + "</span>");
+  const st = inst ? inst.status : "unreviewed";
+  const sb = statusBadge(st);
+  if (sb) bits.push(sb);
+  if (inst && inst.ready_to_review) bits.push('<span class="badge review">Gen ' + gen + " &middot; Ready to review</span>");
+  const gb = generatorBadge((inst && inst.generator) || (rec && rec.generator));
+  if (gb) bits.push(gb);
+  return '<div class="badges">' + bits.join("") + "</div>";
+}
+function curateHtml(iid, compact) {
+  const st = statusOf(iid);
+  const sp = poolSprite(iid);
+  const attrs = ' data-instance="' + esc(iid) + '"';
+  let h = '<div class="curate' + (compact ? " compact" : "") + '">' +
+    '<button type="button" class="b-loop' + (st === "loop" ? " on" : "") + '"' + attrs + ' data-status="loop" title="Include only this sprite instance in the next refinement loop">Loop</button>' +
+    '<button type="button" class="b-final' + (st === "final" ? " on" : "") + '"' + attrs + ' data-status="final" title="Mark this sprite instance as final">Final</button>' +
+    '<button type="button" class="b-drop' + (st === "dropped" ? " on" : "") + '"' + attrs + ' data-status="dropped" title="Drop this sprite instance (recoverable under Dropped)">Drop</button>' +
     "</div>";
   if (st === "loop") {
-    h += '<input type="text" class="loopnote" data-id="' + esc(id) + '" value="' + esc((sp && sp.user_note) || "") +
-      '" placeholder="Optional guidance for next loop (Qwen QA feedback is auto-included)">';
+    h += '<input type="text" class="loopnote" data-instance="' + esc(iid) + '" value="' + esc((sp && sp.user_note) || "") +
+      '" placeholder="Optional guidance for this sprite\'s next loop">';
+  } else if (sp && sp.user_note) {
+    h += '<div class="savednote" title="Saved tweak note">Note: ' + esc(sp.user_note) + "</div>";
   }
   return h;
 }
-function lineageHtml(id, currentRun, currentVariant) {
-  const sp = poolSprite(id);
-  if (!sp || !(sp.generations || []).length) return "";
-  const gens = sp.generations.slice().sort((a, b) => (a.gen - b.gen) || String(a.run_id).localeCompare(String(b.run_id)) || (a.variant - b.variant));
+function lineageHtml(baseId, currentIid) {
+  const fam = familyOf(baseId);
+  if (!fam.length) return "";
   const groups = [];
-  gens.forEach(g => {
-    const last = groups[groups.length - 1];
-    if (last && last.gen === g.gen) last.items.push(g); else groups.push({ gen: g.gen, items: [g] });
-  });
-  const sel = sp.selected_variant;
-  const cols = groups.map(gr => '<div class="gencol">' + gr.items.map(g => {
-    const sc = g.scores && typeof g.scores.overall === "number" ? g.scores.overall.toFixed(1) : "\u2014";
-    const isSel = sel && String(sel.run_id) === String(g.run_id) && Number(sel.variant) === Number(g.variant);
-    const isCur = currentRun && String(g.run_id) === String(currentRun) && Number(g.variant) === Number(currentVariant);
-    const img = (state.banded && g.banded_image) ? g.banded_image : g.image;
-    const notes = g.scores && g.scores.notes ? g.scores.notes : (g.error || "");
-    return '<div class="gencard' + (isSel || isCur ? " sel" : "") + '" title="' + esc(g.run_id + " v" + g.variant) + '">' +
-      '<div class="gh"><span>Gen ' + g.gen + ' <span class="gv">v' + g.variant + '</span></span><span class="gs">' + sc + "</span></div>" +
-      (g.generator ? '<div><span class="badge generator' + (g.generator === "sdxl" ? " sdxl" : "") + '">' + (g.generator === "comfyui_flux2_klein" ? "FLUX.2" : (g.generator === "sdxl" ? "SDXL" : esc(g.generator))) + "</span></div>" : "") +
-      (typeof g.score_delta === "number" ? '<div><span class="badge delta ' + deltaClass(g.score_delta) + '">' + fmtDelta(g.score_delta) + "</span></div>" : "") +
-      (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(id) + " gen " + g.gen + '">' : "") +
-      '<div class="gp" title="' + esc(g.sdxl_prompt || "") + '">' + esc(g.sdxl_prompt || "") + "</div>" +
+  fam.slice().sort((a, b) => (a.generation - b.generation) || String(a.created || "").localeCompare(String(b.created || "")) ||
+      String(a.run_id).localeCompare(String(b.run_id)) || String(a.sprite_id).localeCompare(String(b.sprite_id)))
+    .forEach(g => {
+      const last = groups[groups.length - 1];
+      if (last && last.gen === g.generation) last.items.push(g); else groups.push({ gen: g.generation, items: [g] });
+    });
+  const cols = groups.map(gr => '<div class="gencol"><div class="genlabel">Gen ' + gr.gen + "</div>" + gr.items.map(g => {
+    const sc = typeof g.overall === "number" ? g.overall.toFixed(1) : "\u2014";
+    const isCur = currentIid && g.instance_id === currentIid;
+    const img = (state.banded && g.banded_image) ? g.banded_image : g.image_url;
+    const notes = g.feedback || "";
+    const st = g.status || "unreviewed";
+    return '<div class="gencard st-' + esc(st) + (isCur ? " sel" : "") + '" data-instance="' + esc(g.instance_id) + '" title="' + esc(g.instance_id) + '">' +
+      '<div class="gh">' + shortBadge(g.short_id, g.instance_id) + '<span class="gs">' + sc + "</span></div>" +
+      '<div class="gsub">' + esc(g.sprite_id || "") + "</div>" +
+      (g.parent_short_id ? '<div class="gfrom">from <span class="sid small">' + esc(g.parent_short_id) + "</span></div>" : '<div class="gfrom root">original</div>') +
+      '<div class="gb">' + generatorBadge(g.generator) +
+      (typeof g.score_delta === "number" ? '<span class="badge delta ' + deltaClass(g.score_delta) + '">' + fmtDelta(g.score_delta) + "</span>" : "") +
+      statusBadge(st) + "</div>" +
+      (img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(g.short_id || "") + '">' : "") +
       (notes ? '<div class="gn" title="' + esc(notes) + '">' + esc(notes) + "</div>" : "") +
+      curateHtml(g.instance_id, true) +
       "</div>";
   }).join("") + "</div>");
-  const open = state.openLineage[id] ? " open" : "";
-  return '<details class="lineage" data-id="' + esc(id) + '"' + (state.openLineage[id] === undefined ? (groups.length > 1 ? " open" : "") : open) + "><summary>Lineage (" + groups.length + ")</summary>" +
+  const open = state.openLineage[baseId] ? " open" : "";
+  return '<details class="lineage" data-base="' + esc(baseId) + '"' + open + "><summary>Lineage &middot; Family (" + fam.length + ") &middot; " +
+    groups.length + " generation" + (groups.length === 1 ? "" : "s") + "</summary>" +
     '<div class="filmstrip">' + cols.join('<span class="genarrow">&rarr;</span>') + "</div></details>";
 }
 function renderPoolBar() {
@@ -943,9 +999,11 @@ function renderPoolBar() {
   $("cntall").textContent = "(" + (c.total || 0) + ")";
   const b = $("btnrefine");
   const n = c.loop || 0;
+  const shorts = Object.values(state.pool).filter(x => x && x.status === "loop").map(x => x.short_id).filter(Boolean);
   b.textContent = "Run Refinement Loop (" + n + ")";
   b.disabled = n === 0 || state.runActive;
-  b.title = state.runActive ? "A run is active; wait for it to finish" : "Refine every sprite marked In Loop using its Qwen QA feedback";
+  b.title = state.runActive ? "A run is active; wait for it to finish" :
+    ("Refine the " + n + " sprite instance(s) marked In Loop" + (shorts.length ? ": " + shorts.join(", ") : ""));
   document.querySelectorAll(".pooltab").forEach(t => t.classList.toggle("on", t.dataset.filter === state.poolFilter));
   document.querySelectorAll(".viewbtn").forEach(t => t.classList.toggle("on", t.dataset.view === state.view));
 }
@@ -953,9 +1011,11 @@ async function refreshPool(force) {
   try {
     const data = await api("/api/pool");
     const map = {};
-    (data.sprites || []).forEach(sp => { map[sp.id] = sp; });
+    (data.instances || data.sprites || []).forEach(sp => { map[sp.instance_id] = sp; });
     state.pool = map;
+    state.familyCounts = data.family_counts || {};
     state.poolCounts = data.counts || state.poolCounts;
+    state.runActive = !!data.run_active;
     renderPoolBar();
     renderCards(!!force);
   } catch (e) { /* pool not available yet */ }
@@ -970,23 +1030,24 @@ function scoreBars(s) {
     '<span class="track"><span class="fill" style="width:' + ((s[k] || 0) * 10) + '%"></span></span>' +
     '<span class="val">' + (s[k] == null ? "-" : s[k]) + "</span></div>").join("");
 }
-function cardHtml(rec, rank, sp) {
+function cardHtml(rec, rank, inst) {
   const s = rec.scores;
-  const imgSrc = (state.banded && rec.banded_image) ? rec.banded_image : rec.image;
-  const g = genFor(sp, rec.run_id, rec.variant);
+  const imgSrc = (state.banded && rec.banded_image) ? rec.banded_image : (rec.image || rec.image_url);
+  const iid = instanceIdOf(inst || rec);
+  const base = baseOf(rec, inst);
   let h = '<div class="top"><span class="rank">' + (rank ? "#" + rank : esc(rec.run_id || "")) + '</span>' +
-    '<span class="overall">' + (s ? s.overall.toFixed(1) : "\u2014") + "</span></div>" +
-    '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || rec.id) + "</div>" +
-    '<div class="cat">' + esc(rec.category) + " &middot; v" + rec.variant +
+    '<span class="overall">' + (s && typeof s.overall === "number" ? s.overall.toFixed(1) : "\u2014") + "</span></div>" +
+    '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || base) + "</div>" +
+    '<div class="cat">' + esc(rec.category) + " &middot; " + esc((inst && inst.sprite_id) || rec.sprite_id || (rec.id + "_v" + rec.variant)) +
     (s ? ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' + (s.pass_flag ? "PASS" : "FAIL") + "</span>" : "") +
-    (state.view === "pool" && rec.run_id ? " &middot; " + esc(rec.run_id) : "") + "</div>" +
-    badgesHtml(sp, g, rec) +
-    (imgSrc ? '<img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(rec.id) + '">' : "");
+    (rec.run_id ? " &middot; " + esc(rec.run_id) : "") + "</div>" +
+    badgesHtml(inst, rec) +
+    (imgSrc ? '<img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(shortOf(rec, inst) || base) + '">' : "");
   if (s) h += '<div class="bars">' + scoreBars(s) + "</div>" +
     (s.notes ? '<div class="notes">&ldquo;' + esc(s.notes) + "&rdquo;</div>" : "");
   else h += '<div class="err">' + esc(rec.error || "not scored") + "</div>";
-  h += curateHtml(rec.id, rec.run_id, rec.variant);
-  h += lineageHtml(rec.id, rec.run_id, rec.variant);
+  h += curateHtml(iid, false);
+  h += lineageHtml(base, iid);
   return h;
 }
 
@@ -1006,24 +1067,28 @@ function renderCards(force) {
   const q = state.search.trim().toLowerCase();
   let items = [];
   if (state.view === "pool") {
-    Object.values(state.pool).forEach(sp => {
-      const g = sp.selected || sp.latest || (sp.generations || [])[0];
-      if (!g) return;
-      items.push({ rec: Object.assign({}, g, { id: sp.id, name: sp.name, category: sp.category, description: sp.description }), sp });
+    Object.values(state.pool).forEach(inst => {
+      if (!inst || !inst.instance_id) return;
+      items.push({ rec: inst, sp: inst, iid: inst.instance_id });
     });
   } else {
-    state.results.filter(r => r.scores).forEach(r => items.push({ rec: r, sp: poolSprite(r.id) }));
+    state.results.filter(r => r.scores).forEach(r => {
+      const iid = instanceIdOf(r);
+      items.push({ rec: r, sp: poolSprite(iid), iid });
+    });
   }
   if (q) {
-    items = items.filter(({ rec }) =>
-      ((rec.name || "") + " " + rec.id + " " + (rec.category || "") + " " + (rec.description || "")).toLowerCase().includes(q));
+    items = items.filter(({ rec, sp, iid }) =>
+      ((rec.name || "") + " " + (rec.id || "") + " " + (rec.base_id || "") + " " + (rec.sprite_id || "") + " " +
+       iid + " " + shortOf(rec, sp) + " " + (rec.category || "") + " " + (rec.description || "")).toLowerCase().includes(q));
   }
   items = items.filter(({ rec }) => !rec.scores ? state.minScore <= 0 : scoreOf(rec, state.sortBy) >= state.minScore - 1e-9);
-  items = items.filter(({ rec }) => passesPoolFilter(rec.id));
+  items = items.filter(({ iid }) => passesPoolFilter(iid));
   items.sort((a, b) => scoreOf(b.rec, state.sortBy) - scoreOf(a.rec, state.sortBy));
   const sig = JSON.stringify([state.view, state.poolFilter, q, state.sortBy, state.minScore, state.banded,
-    items.map(x => [x.rec.id, x.rec.run_id, x.rec.variant, x.rec.scores && x.rec.scores.overall]),
-    items.map(x => x.sp ? [x.sp.status, x.sp.user_note, x.sp.selected_variant, (x.sp.generations || []).length, x.sp.ready_to_review] : null),
+    items.map(x => [x.iid, x.rec.scores && x.rec.scores.overall]),
+    Object.values(state.pool).map(x => [x.instance_id, x.status, x.user_note, x.family_size]),
+    Object.entries(state.openLineage),
     state.results.length]);
   if (!force && sig === state.cardsSig && wrap.querySelector(".card")) return;
   state.cardsSig = sig;
@@ -1037,11 +1102,12 @@ function renderCards(force) {
     return;
   }
   wrap.innerHTML = "";
-  items.forEach(({ rec, sp }, i) => {
+  items.forEach(({ rec, sp, iid }, i) => {
     const card = document.createElement("div");
     const st = sp ? sp.status : "unreviewed";
     card.className = "card st-" + st;
-    card.dataset.id = rec.id;
+    card.dataset.instance = iid;
+    card.dataset.short = shortOf(rec, sp);
     card.innerHTML = cardHtml(rec, state.view === "pool" ? 0 : i + 1, sp);
     wrap.appendChild(card);
   });
@@ -1193,38 +1259,42 @@ $("btntoggle").addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------- curation actions
-async function curate(id, status, runId, variant) {
-  const cur = statusOf(id);
+function shortLabel(iid) { const sp = poolSprite(iid); return (sp && sp.short_id) || iid; }
+async function curate(iid, status) {
+  const cur = statusOf(iid);
   const next = cur === status ? "unreviewed" : status;
-  const body = { id, status: next };
-  if (runId) { body.run_id = runId; body.variant = Number(variant) || 0; }
   try {
-    const data = await api("/api/curation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (data.sprite) state.pool[id] = data.sprite;
+    const data = await api("/api/curation", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ instance_id: iid, status: next }) });
+    const inst = data.instance || data.sprite;
+    if (inst && inst.instance_id) state.pool[inst.instance_id] = inst;
     if (data.counts) state.poolCounts = data.counts;
     renderPoolBar();
     renderCards(true);
+    const label = { loop: "In Loop", final: "Final", dropped: "Dropped", unreviewed: "Unreviewed" }[next] || next;
+    toast(shortLabel(iid) + " → " + label, 2000);
   } catch (e) { toast("Curation failed: " + e.message); }
 }
 async function saveNote(input) {
-  const id = input.dataset.id;
-  const sp = poolSprite(id);
+  const iid = input.dataset.instance;
+  const sp = poolSprite(iid);
   if (sp && (sp.user_note || "") === input.value) return;
   try {
     const data = await api("/api/curation", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, user_note: input.value }) });
-    if (data.sprite) state.pool[id] = data.sprite;
-    toast("Saved guidance for " + id, 2000);
+      body: JSON.stringify({ instance_id: iid, user_note: input.value }) });
+    const inst = data.instance || data.sprite;
+    if (inst && inst.instance_id) state.pool[inst.instance_id] = inst;
+    toast("Saved guidance for " + shortLabel(iid), 2000);
   } catch (e) { toast("Could not save note: " + e.message); }
 }
 $("cards").addEventListener("click", ev => {
   const b = ev.target.closest("button[data-status]");
   if (!b) return;
-  curate(b.dataset.id, b.dataset.status, b.dataset.run, b.dataset.variant);
+  curate(b.dataset.instance, b.dataset.status);
 });
 $("cards").addEventListener("toggle", ev => {
   const d = ev.target;
-  if (d && d.classList && d.classList.contains("lineage")) state.openLineage[d.dataset.id] = d.open;
+  if (d && d.classList && d.classList.contains("lineage")) state.openLineage[d.dataset.base] = d.open;
 }, true);
 $("cards").addEventListener("focusout", ev => {
   if (ev.target.classList && ev.target.classList.contains("loopnote")) saveNote(ev.target);
@@ -1247,7 +1317,9 @@ $("btnrefine").addEventListener("click", async () => {
       generator: selectedGenerator(),
     };
     const data = await api("/api/refine", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    toast("Refinement loop " + data.run_id + " started for " + (data.count == null ? "?" : data.count) + " sprite(s).");
+    const ids = (data.instances || []).map(x => x.short_id).filter(Boolean);
+    toast("Refinement loop " + data.run_id + " started for " + (data.count == null ? "?" : data.count) +
+      " sprite instance(s)" + (ids.length ? ": " + ids.join(", ") : "") + ".");
     state.view = "run";
     await refreshRuns();
     $("runsel").value = data.run_id;
