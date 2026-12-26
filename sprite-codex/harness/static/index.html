@@ -263,12 +263,95 @@
   .gencard .gn { color: #b8b8cc; font-style: italic; margin-top: 3px; max-height: 5.2em; overflow: hidden; }
   .gencard .gv { color: var(--dim); }
   @media (max-width: 480px) { .pipebody { flex-direction: column-reverse; } }
+  /* ---- top-level view tabs + Concepts ---- */
+  .toptabs { display: inline-flex; gap: 4px; margin-left: auto; }
+  .toptab { padding: 5px 14px; font-size: 13px; border-radius: 20px; }
+  .toptab.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  #conceptsview { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  #conceptsview[hidden] { display: none; }
+  .cauthor { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+  .cauthor > div { flex: 0 0 150px; }
+  .cauthor > .cgrow { flex: 1 1 240px; }
+  .cauthor label { margin-top: 0; }
+  .cbtncell button { width: 100%; }
+  .cimport, .cbatch { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .cbatch { margin-top: 0; }
+  .cimport .quick { margin-top: 0; }
+  .cimport input[type=text] { width: 260px; }
+  .cinline { display: inline-flex; align-items: center; gap: 6px; margin: 0; color: var(--text); font-size: 12.5px; }
+  .csep { color: var(--dim); font-size: 12px; }
+  .cstatus { color: var(--dim); font-size: 12px; }
+  .cstatus.busy::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+    border: 2px solid var(--accent); border-top-color: transparent; border-radius: 50%; animation: cspin .8s linear infinite; vertical-align: -1px; }
+  @keyframes cspin { to { transform: rotate(360deg); } }
+  #conceptcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 12px; }
+  @media (max-width: 560px) { #conceptcards { grid-template-columns: 1fr; } }
+  .ccard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .ccard.sel { border-color: var(--accent); }
+  .ccard.fresh { box-shadow: 0 0 0 2px var(--accent2); }
+  .ccard .chead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ccard .chead input.cname { flex: 1 1 160px; width: auto; font-weight: 600; }
+  .ccard .cid { font: 11.5px Consolas, monospace; color: var(--dim); }
+  .cbadge { font-size: 10.5px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--accent2); }
+  .cbadge.from { color: #fcd34d; border-color: #6b5a2a; }
+  .ccard textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 8px; font: 12.5px/1.4 "Segoe UI", system-ui, sans-serif; resize: vertical; }
+  .ccard label { margin: 8px 0 3px; }
+  .cgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 4px; }
+  @media (max-width: 560px) { .cgrid { grid-template-columns: 1fr; } }
+  .ccolors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .ccolors input { font-size: 12.5px; }
+  .cprompts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+  @media (max-width: 760px) { .cprompts { grid-template-columns: 1fr; } }
+  .cprompts .pcount { float: right; color: var(--dim); font-weight: normal; }
+  .cprompts .pcount.warn { color: var(--warn); }
+  .cactions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .cactions input { flex: 1 1 160px; width: auto; font-size: 12.5px; }
+  .cqa { font-size: 11.5px; color: var(--dim); margin-top: 6px; max-height: 3.2em; overflow: hidden; }
+  .curate .b-concept { color: var(--accent2); }
+  .curate.compact .b-concept { font-size: 10px; }
+  /* ---- preview scale (in-engine size) ---- */
+  .previewbox { position: relative; margin: 8px 0; }
+  .previewbox .preview { margin: 0; display: block; }
+  .previewbox .inset1x {
+    position: absolute; right: 6px; bottom: 6px;
+    background: rgba(12,12,18,.82); border: 1px solid var(--line); border-radius: 4px;
+    display: flex; align-items: center; justify-content: center; pointer-events: none;
+  }
+  .previewbox .inset1x img { width: 64px; height: 64px; object-fit: contain;
+    image-rendering: pixelated; image-rendering: crisp-edges; }
+  .previewbox .inset1x .insetlbl {
+    position: absolute; left: 2px; top: 1px; font: 9px/1 Consolas, monospace; color: var(--dim);
+    background: rgba(12,12,18,.7); padding: 1px 2px; border-radius: 2px;
+  }
+  #cards.ps-2x .previewbox, #cards.ps-1x .previewbox, #cards.ps-32 .previewbox {
+    aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+    background: repeating-conic-gradient(#26262f 0 25%, #1c1c24 0 50%) 0 0 / 20px 20px;
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  #cards.ps-2x .previewbox .preview, #cards.ps-1x .previewbox .preview, #cards.ps-32 .previewbox .preview {
+    border: none; background: none; border-radius: 0; flex: none; aspect-ratio: auto;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+  }
+  #cards.ps-2x .previewbox .preview { width: 128px; height: 128px; }
+  #cards.ps-1x .previewbox .preview { width: 64px; height: 64px; }
+  #cards.ps-32 .previewbox .preview { width: 32px; height: 32px; }
+  #cards.ps-1x .inset1x, #cards.ps-32 .inset1x { display: none; }
+  .scalepills { display: inline-flex; gap: 4px; align-items: center; }
+  .scalepills .lbl { font-size: 12px; color: var(--dim); margin-right: 2px; }
+  .scalebtn { padding: 4px 10px; font-size: 12px; border-radius: 20px; }
+  .scalebtn.on { background: #26243d; border-color: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
 <header>
   <h1>SPRITE-CODEX HARNESS</h1>
   <span class="sub">16-bit dark-surreal sprite QA &middot; http://127.0.0.1:8095</span>
+  <nav class="toptabs" id="toptabs" role="tablist" aria-label="Harness views">
+    <button type="button" class="toptab" data-top="concepts" id="topconcepts">Concepts</button>
+    <button type="button" class="toptab on" data-top="run" id="toprun">Run</button>
+    <button type="button" class="toptab" data-top="pool" id="toppool">Pool</button>
+  </nav>
 </header>
 <main>
   <section>
@@ -392,6 +475,13 @@
         <label for="minscore" style="margin:0">Min</label>
         <input type="number" id="minscore" min="0" max="10" step="0.5" value="0" style="width:64px">
         <button class="small" id="btntoggle">Banded</button>
+        <div class="scalepills" id="scalepills" role="group" aria-label="Preview scale" title="Preview sprites at in-engine size">
+          <span class="lbl">Preview Scale</span>
+          <button type="button" class="scalebtn on" data-scale="zoom">Zoomed</button>
+          <button type="button" class="scalebtn" data-scale="2x">2&times; (128px)</button>
+          <button type="button" class="scalebtn" data-scale="1x">1&times; (64px)</button>
+          <button type="button" class="scalebtn" data-scale="32">32px</button>
+        </div>
       </div>
       <div class="poolbar" id="poolbar">
         <div class="viewtoggle" id="viewtoggle" role="tablist" aria-label="Sprite view">
@@ -406,11 +496,60 @@
           <button type="button" class="pooltab" data-filter="all">All <span class="n" id="cntall">(0)</span></button>
         </div>
         <button type="button" class="small" id="btnrefine" disabled title="Refine every sprite marked In Loop using its Qwen QA feedback">Run Refinement Loop (0)</button>
+        <button type="button" class="small" id="btnloopconcepts" disabled title="Turn every sprite marked In Loop into a refined Concept using its Qwen QA critique">Loop &rarr; Concepts (0)</button>
       </div>
       <div id="cards"><div class="empty">No sprites yet. Start a run.</div></div>
     </div>
   </section>
 </main>
+<section id="conceptsview" hidden>
+  <div class="panel">
+    <h2>Author / Import concepts</h2>
+    <div class="cauthor">
+      <div class="cgrow">
+        <label for="cbrief">Brief / theme</label>
+        <input type="text" id="cbrief" placeholder="e.g. fungal pilgrims of a drowned cathedral">
+      </div>
+      <div>
+        <label for="ccategory">Category</label>
+        <select id="ccategory">
+          <option>character</option><option>enemy</option><option>archetype</option><option>item</option><option>prop</option>
+        </select>
+      </div>
+      <div>
+        <label for="ccount">Count (1-12)</label>
+        <input type="number" id="ccount" min="1" max="12" value="4">
+      </div>
+      <div class="cgrow">
+        <label for="cstyle">Style notes (optional)</label>
+        <input type="text" id="cstyle" placeholder="palette, mood, era...">
+      </div>
+      <div class="cbtncell">
+        <button type="button" class="primary" id="btncgenerate">Generate with Qwen</button>
+      </div>
+    </div>
+    <div class="cimport">
+      <label class="cinline"><input type="checkbox" id="cgenoptimize" checked> Also optimize SDXL + FLUX prompts for generated concepts</label>
+      <span class="csep">Import JSON:</span>
+      <span class="quick" id="cimportquick"></span>
+      <input type="text" id="cimportpath" placeholder="or path to a JSON source">
+      <button type="button" class="small" id="btncimport">Import</button>
+      <button type="button" class="small" id="btncnew">+ New blank concept</button>
+      <span class="cstatus" id="cstatus"></span>
+    </div>
+  </div>
+  <div class="panel cbatch" id="cbatch">
+    <label class="cinline"><input type="checkbox" id="cselectall"> Select all</label>
+    <span id="cselcount" class="cstatus">0 selected</span>
+    <button type="button" class="small" id="btncenrich">Enrich Selected</button>
+    <button type="button" class="small" id="btncoptimize">Optimize Prompts (SDXL + FLUX)</button>
+    <button type="button" class="small primary" id="btncrender">Render Selected &rarr;</button>
+    <button type="button" class="small" id="btncexport">Export JSON</button>
+    <span class="cstatus" id="cbatchstatus"></span>
+    <span class="cstatus" id="cconceptcount"></span>
+  </div>
+  <div id="conceptcards"><div class="empty">No concepts yet. Generate with Qwen, import a JSON source, or send a Loop sprite here with &rarr; Concept.</div></div>
+</section>
 <div id="toast"></div>
 <div id="pipTip"></div>
 <div id="legendPop" role="dialog" aria-label="Mini Neural Core key">
@@ -437,7 +576,7 @@ const state = {
   llmTarget: "local", llmHealthSeq: 0, llmHealthTimer: null,
   generator: "sdxl", comfyHealthSeq: 0,
   pool: {}, poolCounts: { active: 0, loop: 0, final: 0, dropped: 0, total: 0 },
-  poolFilter: "active", view: "run", openLineage: {}, cardsSig: "",
+  poolFilter: "active", view: "run", previewScale: "zoom", openLineage: {}, cardsSig: "",
   runActive: false, poolTimer: null,
 };
 const $ = id => document.getElementById(id);
@@ -949,6 +1088,7 @@ function curateHtml(iid, compact) {
     '<button type="button" class="b-loop' + (st === "loop" ? " on" : "") + '"' + attrs + ' data-status="loop" title="Include only this sprite instance in the next refinement loop">Loop</button>' +
     '<button type="button" class="b-final' + (st === "final" ? " on" : "") + '"' + attrs + ' data-status="final" title="Mark this sprite instance as final">Final</button>' +
     '<button type="button" class="b-drop' + (st === "dropped" ? " on" : "") + '"' + attrs + ' data-status="dropped" title="Drop this sprite instance (recoverable under Dropped)">Drop</button>' +
+    '<button type="button" class="b-concept" data-instance="' + esc(iid) + '" title="Build a new refined Concept from this sprite using its Qwen QA critique and your note">&rarr; Concept</button>' +
     "</div>";
   if (st === "loop") {
     h += '<input type="text" class="loopnote" data-instance="' + esc(iid) + '" value="' + esc((sp && sp.user_note) || "") +
@@ -1006,6 +1146,7 @@ function renderPoolBar() {
     ("Refine the " + n + " sprite instance(s) marked In Loop" + (shorts.length ? ": " + shorts.join(", ") : ""));
   document.querySelectorAll(".pooltab").forEach(t => t.classList.toggle("on", t.dataset.filter === state.poolFilter));
   document.querySelectorAll(".viewbtn").forEach(t => t.classList.toggle("on", t.dataset.view === state.view));
+  if (typeof updateLoopConceptsBtn === "function") updateLoopConceptsBtn();
 }
 async function refreshPool(force) {
   try {
@@ -1042,7 +1183,8 @@ function cardHtml(rec, rank, inst) {
     (s ? ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' + (s.pass_flag ? "PASS" : "FAIL") + "</span>" : "") +
     (rec.run_id ? " &middot; " + esc(rec.run_id) : "") + "</div>" +
     badgesHtml(inst, rec) +
-    (imgSrc ? '<img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(shortOf(rec, inst) || base) + '">' : "");
+    (imgSrc ? '<div class="previewbox"><img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(shortOf(rec, inst) || base) + '">' +
+      '<div class="inset1x" title="Game scale 1x (64&times;64px)"><img loading="lazy" src="' + esc(imgSrc) + '" alt=""><span class="insetlbl">1&times;</span></div></div>' : "");
   if (s) h += '<div class="bars">' + scoreBars(s) + "</div>" +
     (s.notes ? '<div class="notes">&ldquo;' + esc(s.notes) + "&rdquo;</div>" : "");
   else h += '<div class="err">' + esc(rec.error || "not scored") + "</div>";
@@ -1375,6 +1517,331 @@ $("btncomfycheck").addEventListener("click", () => checkComfyHealth());
   if ($("runsel").options.length) refreshRun($("runsel").value);
   else setInterval(refreshRuns, 10000);
 })();
+// ---------------------------------------------------------------- top-level views + Concepts
+const CSTATE = { concepts: [], selected: new Set(), fresh: new Set(), busy: false, loaded: false };
+
+function setTopView(view) {
+  const conceptsOn = view === "concepts";
+  $("conceptsview").hidden = !conceptsOn;
+  document.querySelector("main").hidden = conceptsOn;
+  if (!conceptsOn && (view === "run" || view === "pool")) {
+    state.view = view; renderPoolBar(); renderCards(true);
+  }
+  document.querySelectorAll(".toptab").forEach(t => {
+    const on = conceptsOn ? t.dataset.top === "concepts" : t.dataset.top === state.view;
+    t.classList.toggle("on", on);
+  });
+  if (conceptsOn && !CSTATE.loaded) loadConcepts();
+}
+
+function cval(v) {
+  if (v == null) return "";
+  if (Array.isArray(v)) return v.map(cval).filter(Boolean).join(", ");
+  if (typeof v === "object") return Object.entries(v).map(([k, x]) => k + ": " + cval(x)).join("; ");
+  return String(v);
+}
+function colorParts(c) {
+  const out = { primary: "", secondary: "", accent: "" };
+  if (c && typeof c === "object" && !Array.isArray(c)) {
+    out.primary = cval(c.primary); out.secondary = cval(c.secondary);
+    out.accent = cval(c.accent) || Object.entries(c).filter(([k]) => !["primary", "secondary", "accent"].includes(k)).map(([, x]) => cval(x)).join(", ");
+  } else if (Array.isArray(c)) {
+    out.primary = cval(c[0]); out.secondary = cval(c[1]); out.accent = c.slice(2).map(cval).join(", ");
+  } else if (c) {
+    const parts = String(c).split(/[,;]/).map(s => s.trim()).filter(Boolean);
+    out.primary = parts[0] || ""; out.secondary = parts[1] || ""; out.accent = parts.slice(2).join(", ");
+  }
+  return out;
+}
+function wordsOf(s) { return (String(s || "").trim().match(/\S+/g) || []).length; }
+function clipTokensApprox(s) { return Math.round(wordsOf(s) * 1.3) + 2; }
+
+function conceptCardHtml(c) {
+  const col = colorParts(c.colors);
+  const sel = CSTATE.selected.has(c.id);
+  const sw = wordsOf(c.sdxl_prompt), st = clipTokensApprox(c.sdxl_prompt);
+  const fw = wordsOf(c.flux_prompt);
+  const qa = c.qa_summary || {};
+  const qaBits = [];
+  ["accuracy", "render_quality", "anchor_ease", "style_cohesion", "overall"].forEach(k => { if (qa[k] != null) qaBits.push(k + " " + qa[k]); });
+  let h = '<div class="ccard' + (sel ? " sel" : "") + (CSTATE.fresh.has(c.id) ? " fresh" : "") + '" data-cid="' + esc(c.id) + '" id="concept-' + esc(c.id) + '">';
+  h += '<div class="chead"><input type="checkbox" class="csel"' + (sel ? " checked" : "") + ' aria-label="Select concept">' +
+    '<input type="text" class="cname" data-f="name" value="' + esc(c.name || "") + '">' +
+    '<span class="cid">' + esc(c.id) + '</span>' +
+    '<span class="cbadge">' + esc(c.category || "") + (c.render_category && c.render_category !== c.category ? " &rarr; " + esc(c.render_category) : "") + '</span>';
+  if (c.from_short_id || c.from_instance_id) {
+    h += '<span class="cbadge from" title="Refined from sprite ' + esc(c.from_instance_id || "") + ' using its QA critique">from ' + esc(c.from_short_id || c.from_instance_id) + '</span>';
+  }
+  h += '</div>';
+  if (qaBits.length || qa.notes || qa.user_note) {
+    const txt = (qaBits.length ? "QA: " + qaBits.join(", ") + ". " : "") + (qa.notes || "") + (qa.user_note ? " Note: " + qa.user_note : "");
+    h += '<div class="cqa" title="' + esc(txt) + '">' + esc(txt) + '</div>';
+  }
+  h += '<label>Description</label><textarea data-f="description" rows="3">' + esc(c.description || "") + '</textarea>';
+  h += '<div class="cgrid">' +
+    '<div><label>Colors (primary / secondary / accent)</label><div class="ccolors">' +
+      '<input type="text" data-c="primary" value="' + esc(col.primary) + '" placeholder="primary">' +
+      '<input type="text" data-c="secondary" value="' + esc(col.secondary) + '" placeholder="secondary">' +
+      '<input type="text" data-c="accent" value="' + esc(col.accent) + '" placeholder="accent"></div></div>' +
+    '<div><label>Materials</label><textarea data-f="materials" rows="2">' + esc(cval(c.materials)) + '</textarea></div>' +
+    '<div><label>Silhouette / Pose</label><textarea data-f="silhouette_pose" rows="2">' + esc(cval(c.silhouette_pose)) + '</textarea></div>' +
+    '<div><label>Features / Parts</label><textarea data-f="features_parts" rows="2">' + esc(cval(c.features_parts)) + '</textarea></div>' +
+    '<div><label>Props / Motifs</label><textarea data-f="props_motifs" rows="2">' + esc(cval(c.props_motifs)) + '</textarea></div>' +
+    '</div>';
+  h += '<div class="cprompts">' +
+    '<div><label>SDXL Prompt <span class="pcount' + (c.sdxl_prompt && st > 77 ? " warn" : "") + '">' + (c.sdxl_prompt ? sw + " words &middot; ~" + st + " CLIP tokens" : "not optimized") + '</span></label>' +
+      '<textarea data-f="sdxl_prompt" rows="5">' + esc(c.sdxl_prompt || "") + '</textarea></div>' +
+    '<div><label>FLUX.2 Prompt <span class="pcount' + (c.flux_prompt && (fw < 60 || fw > 200) ? " warn" : "") + '">' + (c.flux_prompt ? fw + " words" : "not optimized") + '</span></label>' +
+      '<textarea data-f="flux_prompt" rows="5">' + esc(c.flux_prompt || "") + '</textarea></div>' +
+    '</div>';
+  h += '<div class="cactions"><input type="text" class="cguide" value="' + esc(c.guidance || "") + '" placeholder="Quick guidance for Enrich / Optimize">' +
+    '<button type="button" class="small" data-cact="save">Save</button>' +
+    '<button type="button" class="small" data-cact="enrich">Enrich</button>' +
+    '<button type="button" class="small" data-cact="optimize">Optimize</button>' +
+    '<button type="button" class="small primary" data-cact="render">Render</button>' +
+    '<button type="button" class="small" data-cact="delete">Delete</button></div>';
+  h += '</div>';
+  return h;
+}
+
+function renderConcepts() {
+  const box = $("conceptcards");
+  const ids = new Set(CSTATE.concepts.map(c => c.id));
+  [...CSTATE.selected].forEach(id => { if (!ids.has(id)) CSTATE.selected.delete(id); });
+  box.innerHTML = CSTATE.concepts.length ? CSTATE.concepts.map(conceptCardHtml).join("")
+    : '<div class="empty">No concepts yet. Generate with Qwen, import a JSON source, or send a Loop sprite here with &rarr; Concept.</div>';
+  $("cselcount").textContent = CSTATE.selected.size + " selected";
+  $("cselectall").checked = CSTATE.concepts.length > 0 && CSTATE.selected.size === CSTATE.concepts.length;
+  $("cconceptcount").textContent = CSTATE.concepts.length + " concept" + (CSTATE.concepts.length === 1 ? "" : "s");
+}
+
+async function loadConcepts() {
+  try {
+    const data = await api("/api/concepts");
+    CSTATE.concepts = data.concepts || [];
+    CSTATE.loaded = true;
+    renderConcepts();
+  } catch (e) { toast("Could not load concepts: " + e.message); }
+}
+
+function readConceptCard(card) {
+  const cid = card.dataset.cid;
+  const out = { id: cid };
+  card.querySelectorAll("[data-f]").forEach(el => { out[el.dataset.f] = el.value; });
+  const colors = {};
+  card.querySelectorAll("[data-c]").forEach(el => { if (el.value.trim()) colors[el.dataset.c] = el.value.trim(); });
+  out.colors = colors;
+  out.guidance = card.querySelector(".cguide").value;
+  return out;
+}
+async function saveConceptCard(card, quiet) {
+  const data = await api("/api/concepts", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(readConceptCard(card)) });
+  const c = data.concept;
+  const i = CSTATE.concepts.findIndex(x => x.id === c.id);
+  if (i >= 0) CSTATE.concepts[i] = c; else CSTATE.concepts.push(c);
+  if (!quiet) toast("Saved " + c.id, 2000);
+  return c;
+}
+function cardOf(el) { return el.closest(".ccard"); }
+
+function setConceptBusy(on, msg, where) {
+  CSTATE.busy = on;
+  ["btncgenerate", "btncenrich", "btncoptimize", "btncrender", "btncexport", "btncimport", "btnloopconcepts"].forEach(id => {
+    const b = $(id); if (b) b.disabled = on;
+  });
+  document.querySelectorAll("#conceptcards button[data-cact], .b-concept").forEach(b => { b.disabled = on; });
+  const s = $(where || "cstatus");
+  if (s) { s.textContent = msg || ""; s.classList.toggle("busy", !!on); }
+  if (!on) updateLoopConceptsBtn();
+}
+
+function llmBody(extra) { return Object.assign({ llm_target: selectedLlmTarget() }, extra || {}); }
+function jsonPost(body) { return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) }; }
+
+async function saveSelectedEdits(ids) {
+  for (const id of ids) {
+    const card = document.querySelector('.ccard[data-cid="' + CSS.escape(id) + '"]');
+    if (card) { try { await saveConceptCard(card, true); } catch (e) { /* keep going */ } }
+  }
+}
+
+async function conceptsAction(kind, ids, guidance) {
+  if (!ids.length) { toast("Select at least one concept."); return; }
+  await saveSelectedEdits(ids);
+  setConceptBusy(true, (kind === "enrich" ? "Enriching " : "Optimizing prompts for ") + ids.length + " concept(s) with Qwen (" + selectedLlmTarget() + ")\u2026", "cbatchstatus");
+  try {
+    const data = await api("/api/concepts/" + kind, jsonPost(llmBody({ ids, guidance: guidance || "" })));
+    await loadConcepts();
+    const errs = (data.errors || []).length;
+    toast((kind === "enrich" ? "Enriched " : "Optimized prompts for ") + (data.concepts || []).length + " concept(s)" + (errs ? ", " + errs + " failed" : "") + ".");
+    $("cbatchstatus").textContent = "";
+  } catch (e) { toast((kind === "enrich" ? "Enrich" : "Optimize") + " failed: " + e.message, 7000); $("cbatchstatus").textContent = ""; }
+  finally { setConceptBusy(false, ""); }
+}
+
+async function renderConceptsRun(ids) {
+  if (!ids.length) { toast("Select at least one concept."); return; }
+  await saveSelectedEdits(ids);
+  setConceptBusy(true, "Starting render of " + ids.length + " concept(s)\u2026", "cbatchstatus");
+  try {
+    const data = await api("/api/concepts/render", jsonPost(llmBody({
+      ids, variants: parseInt($("variants").value, 10) || 2,
+      size: $("size").value.trim() || "64x64", generator: selectedGenerator() })));
+    toast("Run " + data.run_id + " started from " + data.count + " concept(s)" + (data.rewrite ? " (Qwen rewrite on)" : " (using optimized prompts)") + ".");
+    setTopView("run");
+    state.view = "run";
+    await refreshRuns();
+    $("runsel").value = data.run_id;
+    refreshRun(data.run_id);
+    startPolling(data.run_id);
+  } catch (e) { toast("Render failed: " + e.message, 7000); }
+  finally { setConceptBusy(false, ""); $("cbatchstatus").textContent = ""; }
+}
+
+async function loopToConcepts(instanceIds, btn) {
+  const body = llmBody({ also_optimize_prompts: true });
+  if (instanceIds) body.instance_ids = instanceIds;
+  if (btn) btn.disabled = true;
+  setConceptBusy(true, "Building refined concept(s) from QA critique with Qwen (" + selectedLlmTarget() + ")\u2026", "cbatchstatus");
+  toast("Asking Qwen to turn the QA critique into refined concept(s)\u2026", 3000);
+  try {
+    const data = await api("/api/concepts/from-loop", jsonPost(body));
+    const made = data.concepts || [];
+    made.forEach(c => CSTATE.fresh.add(c.id));
+    await loadConcepts();
+    setTopView("concepts");
+    if (made.length) {
+      const el = document.getElementById("concept-" + made[0].id);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    toast("Created " + made.length + " refined concept(s): " + made.map(c => c.id).join(", "), 7000);
+    await refreshPool(true);
+  } catch (e) { toast("Loop \u2192 Concept failed: " + e.message, 7000); }
+  finally { setConceptBusy(false, ""); $("cbatchstatus").textContent = ""; if (btn) btn.disabled = false; }
+}
+
+function updateLoopConceptsBtn() {
+  const b = $("btnloopconcepts");
+  if (!b) return;
+  const n = (state.poolCounts && state.poolCounts.loop) || 0;
+  b.textContent = "Loop \u2192 Concepts (" + n + ")";
+  b.disabled = n === 0 || CSTATE.busy;
+}
+
+async function loadImportPicks() {
+  try {
+    const data = await api("/api/sources");
+    const picks = (data.sources || []).filter(s => s.quick_pick);
+    $("cimportquick").innerHTML = picks.map(s => '<button type="button" class="small cimp" data-path="' + esc(s.path) + '">' + esc(s.name) + '</button>').join("");
+  } catch (e) { /* ignore */ }
+}
+async function importConcepts(path) {
+  if (!path) { toast("Pick or type a JSON source to import."); return; }
+  setConceptBusy(true, "Importing\u2026");
+  try {
+    const data = await api("/api/concepts/import", jsonPost({ path }));
+    CSTATE.concepts = data.concepts || [];
+    renderConcepts();
+    toast("Imported " + data.added.length + " new concept(s)" + (data.skipped.length ? ", " + data.skipped.length + " already present" : "") + ".");
+    $("cstatus").textContent = "";
+  } catch (e) { toast("Import failed: " + e.message, 6000); $("cstatus").textContent = ""; }
+  finally { setConceptBusy(false, ""); }
+}
+
+// wiring
+document.querySelectorAll(".toptab").forEach(t => t.addEventListener("click", () => setTopView(t.dataset.top)));
+document.querySelectorAll(".viewbtn").forEach(t => t.addEventListener("click", () => {
+  document.querySelectorAll(".toptab").forEach(x => x.classList.toggle("on", x.dataset.top === t.dataset.view));
+}));
+$("btncgenerate").addEventListener("click", async () => {
+  setConceptBusy(true, "Generating concepts with Qwen (" + selectedLlmTarget() + ")\u2026");
+  try {
+    const data = await api("/api/concepts/generate", jsonPost(llmBody({
+      brief: $("cbrief").value, category: $("ccategory").value,
+      count: Math.max(1, Math.min(12, parseInt($("ccount").value, 10) || 4)),
+      style_notes: $("cstyle").value, also_optimize_prompts: $("cgenoptimize").checked })));
+    await loadConcepts();
+    toast("Generated " + (data.concepts || []).length + " concept(s).");
+    $("cstatus").textContent = "";
+  } catch (e) { toast("Generate failed: " + e.message, 7000); $("cstatus").textContent = ""; }
+  finally { setConceptBusy(false, ""); }
+});
+$("btncimport").addEventListener("click", () => importConcepts($("cimportpath").value.trim()));
+$("cimportquick").addEventListener("click", ev => { const b = ev.target.closest("button.cimp"); if (b) importConcepts(b.dataset.path); });
+$("btncnew").addEventListener("click", async () => {
+  try {
+    await api("/api/concepts", jsonPost({ name: "New concept", category: $("ccategory").value, description: "" }));
+    await loadConcepts();
+  } catch (e) { toast("Could not add concept: " + e.message); }
+});
+$("cselectall").addEventListener("change", () => {
+  CSTATE.selected = $("cselectall").checked ? new Set(CSTATE.concepts.map(c => c.id)) : new Set();
+  renderConcepts();
+});
+$("btncenrich").addEventListener("click", () => conceptsAction("enrich", [...CSTATE.selected]));
+$("btncoptimize").addEventListener("click", () => conceptsAction("optimize", [...CSTATE.selected]));
+$("btncrender").addEventListener("click", () => renderConceptsRun([...CSTATE.selected]));
+$("btncexport").addEventListener("click", async () => {
+  const ids = CSTATE.selected.size ? [...CSTATE.selected] : null;
+  try {
+    const data = await api("/api/concepts/export", jsonPost({ ids }));
+    toast("Exported to " + data.path, 8000);
+  } catch (e) { toast("Export failed: " + e.message); }
+});
+$("conceptcards").addEventListener("change", ev => {
+  if (ev.target.classList.contains("csel")) {
+    const card = cardOf(ev.target);
+    if (ev.target.checked) CSTATE.selected.add(card.dataset.cid); else CSTATE.selected.delete(card.dataset.cid);
+    card.classList.toggle("sel", ev.target.checked);
+    $("cselcount").textContent = CSTATE.selected.size + " selected";
+    $("cselectall").checked = CSTATE.concepts.length > 0 && CSTATE.selected.size === CSTATE.concepts.length;
+  }
+});
+$("conceptcards").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-cact]");
+  if (!b) return;
+  const card = cardOf(b);
+  const cid = card.dataset.cid;
+  const act = b.dataset.cact;
+  const guide = card.querySelector(".cguide").value;
+  try {
+    if (act === "save") { await saveConceptCard(card); renderConcepts(); }
+    else if (act === "enrich") { await conceptsAction("enrich", [cid], guide); }
+    else if (act === "optimize") { await conceptsAction("optimize", [cid], guide); }
+    else if (act === "render") { await renderConceptsRun([cid]); }
+    else if (act === "delete") {
+      if (!confirm("Delete concept " + cid + "?")) return;
+      await api("/api/concepts/" + encodeURIComponent(cid), { method: "DELETE" });
+      CSTATE.selected.delete(cid);
+      await loadConcepts();
+      toast("Deleted " + cid, 2000);
+    }
+  } catch (e) { toast(act + " failed: " + e.message, 6000); }
+});
+$("cards").addEventListener("click", ev => {
+  const b = ev.target.closest("button.b-concept");
+  if (!b) return;
+  ev.preventDefault();
+  loopToConcepts([b.dataset.instance], b);
+});
+$("btnloopconcepts").addEventListener("click", () => loopToConcepts(null, $("btnloopconcepts")));
+loadImportPicks();
+loadConcepts();
+
+// ---------------------------------------------------------------- preview scale (in-engine size)
+function applyPreviewScale() {
+  const sc = state.previewScale || "zoom";
+  const cards = $("cards");
+  ["zoom", "2x", "1x", "32"].forEach(k => cards.classList.toggle("ps-" + k, k === sc));
+  document.querySelectorAll(".scalebtn").forEach(b => b.classList.toggle("on", b.dataset.scale === sc));
+}
+document.querySelectorAll(".scalebtn").forEach(b => b.addEventListener("click", () => {
+  state.previewScale = b.dataset.scale || "zoom";
+  applyPreviewScale();
+}));
+applyPreviewScale();
+
 </script>
 </body>
 </html>

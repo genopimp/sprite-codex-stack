@@ -18,9 +18,23 @@ DEFAULT_VARIANTS = 2
 DEFAULT_BASE_SEED = 3000
 
 
+def _desc_for(e: dict, generator: str = "sdxl") -> str:
+    """Prompt text rendered for this entry. runner.py stores the exact
+    generator-specific prompt in sdxl_prompt; for FLUX.2 fall back to a
+    pre-optimized flux_prompt when sdxl_prompt is empty."""
+    g = str(generator or "sdxl").lower()
+    if g.startswith("comfy") or g.startswith("flux"):
+        d = e.get("sdxl_prompt")
+        if isinstance(d, str) and d.strip():
+            return d
+        return e.get("flux_prompt") or ""
+    return e["sdxl_prompt"]
+
+
 def build_manifest(entries: list, size=DEFAULT_SIZE, variants: int = DEFAULT_VARIANTS,
                    base_seed: int = DEFAULT_BASE_SEED, style: str = DEFAULT_STYLE,
-                   negative_prompt: str = DEFAULT_NEGATIVE, bg_color: str = DEFAULT_BG) -> dict:
+                   negative_prompt: str = DEFAULT_NEGATIVE, bg_color: str = DEFAULT_BG,
+                   generator: str = "sdxl") -> dict:
     """entries: normalized {id, category, slot, sdxl_prompt, ...} dicts.
     Returns a dict matching bake_art.py load_manifest expectations."""
     if not entries:
@@ -36,7 +50,7 @@ def build_manifest(entries: list, size=DEFAULT_SIZE, variants: int = DEFAULT_VAR
             "category": cat,
             "slot": e.get("slot") or cat,
             "size": [int(w), int(h)],
-            "desc": e["sdxl_prompt"],
+            "desc": _desc_for(e, generator),
             "name": e.get("name", e["id"]),
         })
     return {
@@ -51,4 +65,4 @@ def build_manifest(entries: list, size=DEFAULT_SIZE, variants: int = DEFAULT_VAR
 
 def write_manifest(manifest: dict, path) -> None:
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2, ensure_ascii=False)
+        json.dump(manifest, f, indent=2, ensure_ascii=False)

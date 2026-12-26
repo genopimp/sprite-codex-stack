@@ -43,6 +43,8 @@ if str(HARNESS_DIR) not in sys.path:
 import runner  # noqa: E402
 import lineage  # noqa: E402
 import comfy_backend  # noqa: E402
+import concepts  # noqa: E402
+import prompts  # noqa: E402
 
 HOST = os.environ.get("HARNESS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("HARNESS_PORT", "8095"))
@@ -213,6 +215,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_pool()
                 if path.startswith("/api/lineage/"):
                     return self._api_lineage(path[len("/api/lineage/"):])
+                if path == "/api/concepts":
+                    return self._api_concepts_list()
                 if path.startswith("/media/"):
                     return self._api_media(parsed.path[len("/media/"):])
                 if path.startswith("/static/"):
@@ -445,6 +449,226 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 return self._send_error_json(404, "asset not found")
             return self._send_file(p)
 
+        # -- concepts -----------------------------------------------------
+        def _concepts(self):
+            return concepts.ConceptStore(runs_dir.parent / "concepts.json",
+                                         export_dir=runs_dir.parent.parent)
+
+        def _llm_from(self, body):
+            return runner.resolve_llm(
+                body.get("llm_target", runner.DEFAULT_LLM_TARGET), body.get("llm_url"))
+
+        def _api_concepts_list(self):
+            items = self._concepts().list_concepts()
+            self._send_json({"concepts": items, "count": len(items)})
+
+        def _api_concepts_upsert(self):
+            body = _read_json_body(self)
+            data = body.get("concept") if isinstance(body.get("concept"), dict) else body
+            if not (str(data.get("id") or "").strip() or str(data.get("name") or "").strip()
+                    or str(data.get("description") or "").strip()):
+                return self._send_error_json(400, "concept needs an id, name or description")
+            c = self._concepts().upsert_concept(data)
+            self._send_json({"ok": True, "concept": c})
+
+        def _api_concepts_delete(self, cid):
+            cid = unquote(cid).strip().strip("/")
+            if not cid or "/" in cid or ".." in cid:
+                return self._send_error_json(400, "invalid concept id")
+            if not self._concepts().delete_concept(cid):
+                return self._send_error_json(404, f"unknown concept '{cid}'")
+            self._send_json({"ok": True, "deleted": cid})
+
+        def _api_concepts_import(self):
+            body = _read_json_body(self)
+            src = self._resolve_source(str(body.get("path") or ""))
+            if src is None:
+                return self._send_error_json(400, "source file not found")
+            try:
+                res = self._concepts().import_from_file(src, overwrite=bool(body.get("overwrite")))
+            except (ValueError, OSError) as exc:
+                return self._send_error_json(400, f"import failed: {exc}")
+            res.update({"ok": True, "path": str(src),
+                        "concepts": self._concepts().list_concepts()})
+            self._send_json(res)
+
+        def _api_concepts_generate(self):
+            body = _read_json_body(self)
+            try:
+                llm_target, llm_url = self._llm_from(body)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            try:
+                count = int(body.get("count") or 4)
+            except (TypeError, ValueError):
+                return self._send_error_json(400, "count must be a number")
+            try:
+                specs = prompts.generate_concepts(
+                    str(body.get("brief") or ""), str(body.get("category") or "character"),
+                    count, str(body.get("style_notes") or ""), base_url=llm_url)
+            except RuntimeError as exc:
+                return self._send_error_json(502, str(exc))
+            store = self._concepts()
+            saved = []
+            also = bool(body.get("also_optimize_prompts"))
+            for spec in specs:
+                spec = dict(spec, source="generated")
+                if also:
+                    spec.update(concepts.optimize_concept(spec, ("sdxl", "flux"), base_url=llm_url))
+                saved.append(store.add_new(spec, spec.get("id") or spec.get("name")))
+            self._send_json({"ok": True, "concepts": saved, "llm_target": llm_target})
+
+        def _api_concepts_enrich(self):
+            body = _read_json_body(self)
+            try:
+                llm_target, llm_url = self._llm_from(body)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            store = self._concepts()
+            try:
+                items = store.select(body.get("ids"))
+            except KeyError as exc:
+                return self._send_error_json(404, str(exc))
+            if not items:
+                return self._send_error_json(400, "no concepts selected")
+            guidance = str(body.get("guidance") or "")
+            out, errors = [], []
+            for c in items:
+                try:
+                    merged = prompts.enrich_concept(
+                        c, guidance or str(c.get("guidance") or ""), base_url=llm_url)
+                except RuntimeError as exc:
+                    errors.append({"id": c["id"], "error": str(exc)})
+                    continue
+                merged["id"] = c["id"]
+                out.append(store.upsert_concept(merged))
+            if not out and errors:
+                return self._send_error_json(502, errors[0]["error"])
+            self._send_json({"ok": True, "concepts": out, "errors": errors})
+
+        def _api_concepts_optimize(self):
+            body = _read_json_body(self)
+            try:
+                llm_target, llm_url = self._llm_from(body)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            store = self._concepts()
+            try:
+                items = store.select(body.get("ids"))
+            except KeyError as exc:
+                return self._send_error_json(404, str(exc))
+            if not items:
+                return self._send_error_json(400, "no concepts selected")
+            targets = body.get("targets") or ["sdxl", "flux"]
+            if isinstance(targets, str):
+                targets = [targets]
+            out, errors = [], []
+            for c in items:
+                got = concepts.optimize_concept(c, targets, str(body.get("guidance") or ""),
+                                                base_url=llm_url)
+                if not got:
+                    errors.append({"id": c["id"], "error": "prompt optimization failed (LLM offline?)"})
+                    continue
+                out.append(store.upsert_concept(dict(got, id=c["id"])))
+            if not out and errors:
+                return self._send_error_json(502, errors[0]["error"])
+            self._send_json({"ok": True, "concepts": out, "errors": errors})
+
+        def _api_concepts_render(self):
+            if getattr(manager, "busy", lambda: False)():
+                return self._send_error_json(409, "a run is already active")
+            body = _read_json_body(self)
+            try:
+                generator = comfy_backend.normalize_generator(body.get("generator"))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            try:
+                llm_target, llm_url = self._llm_from(body)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            store = self._concepts()
+            try:
+                entries = store.build_render_entries(body.get("ids"), generator)
+            except KeyError as exc:
+                return self._send_error_json(404, str(exc))
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            source = store.write_render_source(body.get("ids"), generator, directory=uploads_dir)
+            # Default: keep pre-optimized prompts as-is; rewrite only concepts
+            # that have no optimized prompt for the chosen generator yet.
+            if "rewrite" in body and body.get("rewrite") is not None:
+                rewrite = bool(body.get("rewrite"))
+            else:
+                rewrite = not all(e.get("prompt_preoptimized") for e in entries)
+            variants = _parse_variants(body.get("variants"), 2)
+            size = _parse_size(body.get("size"), (64, 64))
+            try:
+                run_id = manager.start(source, variants=variants, size=size, rewrite=rewrite,
+                                       llm_target=llm_target, llm_url=llm_url,
+                                       generator=generator)
+            except RuntimeError as exc:
+                return self._send_error_json(409, str(exc))
+            self._send_json({"ok": True, "run_id": run_id, "source": source,
+                             "count": len(entries), "rewrite": rewrite,
+                             "generator": generator, "llm_target": llm_target})
+
+        def _api_concepts_export(self):
+            body = _read_json_body(self)
+            try:
+                path = self._concepts().export_to_json(
+                    ids=body.get("ids"), filename=body.get("filename"))
+            except KeyError as exc:
+                return self._send_error_json(404, str(exc))
+            self._send_json({"ok": True, "path": path})
+
+        def _api_concepts_from_loop(self):
+            body = _read_json_body(self)
+            try:
+                llm_target, llm_url = self._llm_from(body)
+            except ValueError as exc:
+                return self._send_error_json(400, str(exc))
+            ids = body.get("instance_ids")
+            if ids is None:
+                ids = body.get("short_ids")
+            if ids is not None and not isinstance(ids, list):
+                ids = [ids]
+            pool = self._store().get_pool(backfill=True, filter="all")
+            insts = pool.get("instances") or []
+            if ids is None:
+                targets = [i for i in insts if (i.get("status") or "") == "loop"]
+            else:
+                targets, missing = [], []
+                for key in ids:
+                    key = str(key)
+                    hit = next((i for i in insts if key in (
+                        str(i.get("instance_id")), str(i.get("short_id")),
+                        "SP-" + str(i.get("short_id")))), None)
+                    if hit is None:
+                        missing.append(key)
+                    elif hit not in targets:
+                        targets.append(hit)
+                if missing:
+                    return self._send_error_json(404, "unknown sprite instance(s): " + ", ".join(missing))
+            if not targets:
+                return self._send_error_json(400, "no sprites are marked Loop")
+            also = body.get("also_optimize_prompts", True)
+            also = True if also is None else bool(also)
+            store = self._concepts()
+            out, errors = [], []
+            for inst in targets:
+                try:
+                    data = concepts.concept_from_instance(inst, base_url=llm_url,
+                                                          also_optimize=also)
+                except RuntimeError as exc:
+                    errors.append({"instance_id": inst.get("instance_id"), "error": str(exc)})
+                    continue
+                base_id = data.pop("_base_id")
+                out.append(store.add_new(data, base_id))
+            if not out and errors:
+                return self._send_error_json(502, errors[0]["error"])
+            self._send_json({"ok": True, "concepts": out, "errors": errors,
+                             "count": len(out), "llm_target": llm_target})
+
         # -- POST ---------------------------------------------------------
         def do_POST(self):
             parsed = urlparse(self.path)
@@ -460,6 +684,22 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_curation()
                 if path == "/api/refine":
                     return self._api_refine()
+                if path == "/api/concepts":
+                    return self._api_concepts_upsert()
+                if path.startswith("/api/concepts/"):
+                    action = path[len("/api/concepts/"):].strip("/")
+                    fn = {
+                        "import": self._api_concepts_import,
+                        "generate": self._api_concepts_generate,
+                        "enrich": self._api_concepts_enrich,
+                        "optimize": self._api_concepts_optimize,
+                        "render": self._api_concepts_render,
+                        "export": self._api_concepts_export,
+                        "from-loop": self._api_concepts_from_loop,
+                    }.get(action)
+                    if fn is None:
+                        return self._send_error_json(404, "not found")
+                    return fn()
                 return self._send_error_json(404, "not found")
             except BrokenPipeError:
                 pass
@@ -566,6 +806,20 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             dest, size = saved
             self._send_json({"ok": True, "filename": dest.name,
                              "path": str(dest), "size": size})
+
+        def do_DELETE(self):
+            path = urlparse(self.path).path
+            try:
+                if path.startswith("/api/concepts/"):
+                    return self._api_concepts_delete(path[len("/api/concepts/"):])
+                return self._send_error_json(404, "not found")
+            except BrokenPipeError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    self._send_error_json(500, f"internal error: {exc}")
+                except Exception:  # noqa: BLE001
+                    pass
 
     return HarnessHandler
 

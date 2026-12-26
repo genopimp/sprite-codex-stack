@@ -353,6 +353,24 @@ def wait_png_complete(path: Path, timeout: float = 5.0) -> bool:
         time.sleep(0.2)
 
 # ---------------------------------------------------------------- run manager
+
+def _structured_spec(e: dict):
+    """Structured concept attributes carried on an entry, or None."""
+    keys = ("colors", "materials", "silhouette_pose", "features_parts", "props_motifs")
+    if any(prompts._flat(e.get(k)) for k in keys):
+        return {k: e.get(k) for k in keys + ("name", "category", "description") if e.get(k)}
+    return None
+
+
+def _spec_kw(spec) -> dict:
+    """Pass structured_spec only when present (keeps older call signatures valid)."""
+    return {"structured_spec": spec} if spec else {}
+
+
+def _nonempty(v) -> str:
+    return v.strip() if isinstance(v, str) else ""
+
+
 class RunManager:
     """Owns at most one active run. Thread-safe state persisted to
     runs/<run_id>/state.json and results.json after every update."""
@@ -903,22 +921,53 @@ class RunManager:
         elif self.state.get("rewrite"):
             self.log(f"Qwen on {llm_name} ({llm_url}) not up; skipping Qwen rewrite")
 
+        flux = self._generator() == comfy_backend.GENERATOR_COMFY
+        if flux:
+            self.log("FLUX.2 klein prompt path: rich natural-language prompts, no 77-token CLIP trim")
+
         for n, e in enumerate(entries, 1):
             if self.cancel_requested:
                 break
             self.state["current_item"] = e["id"]
             self._set_entry_pips(e["id"], "active", only_if=("queued",))
             self._persist_state()
-            if do_rewrite:
-                rewritten = prompts.rewrite_prompt(e["sdxl_prompt"], base_url=llm_url)
-                if rewritten:
-                    rewritten = clip_trim.strip_style_boilerplate(rewritten)
-                if rewritten:
-                    e["sdxl_prompt"] = rewritten
-                    self.log(f"  {e['id']}: rewritten")
+            spec = _structured_spec(e)
+            if flux:
+                pre = _nonempty(e.get("flux_prompt"))
+                # Pre-optimized FLUX prompt (e.g. from Concepts) is used as-is
+                # unless the caller explicitly asked to rewrite it.
+                if pre and not self.state.get("rewrite"):
+                    e["sdxl_prompt"] = pre
+                    self.log(f"  {e['id']}: using pre-optimized FLUX.2 prompt")
+                elif do_rewrite:
+                    src = e.get("description") or e["sdxl_prompt"]
+                    rewritten = prompts.rewrite_prompt(
+                        src, base_url=llm_url, generator=comfy_backend.GENERATOR_COMFY,
+                        **_spec_kw(spec))
+                    if rewritten:
+                        e["sdxl_prompt"] = rewritten
+                        self.log(f"  {e['id']}: rewritten for FLUX.2")
+                    else:
+                        e["sdxl_prompt"] = pre or e["sdxl_prompt"]
+                        self.log(f"  {e['id']}: rewrite failed, keeping source text")
                 else:
-                    self.log(f"  {e['id']}: rewrite failed, keeping source text")
-            e["sdxl_prompt"] = clip_trim.trim_prompt(e["sdxl_prompt"])
+                    e["sdxl_prompt"] = pre or e["sdxl_prompt"]
+                e["sdxl_prompt"] = prompts.cap_flux_prompt(e["sdxl_prompt"])
+                e["flux_prompt"] = e["sdxl_prompt"]
+                e["prompt_generator"] = comfy_backend.GENERATOR_COMFY
+            else:
+                if do_rewrite:
+                    rewritten = prompts.rewrite_prompt(e["sdxl_prompt"], base_url=llm_url,
+                                                       **_spec_kw(spec))
+                    if rewritten:
+                        rewritten = clip_trim.strip_style_boilerplate(rewritten)
+                    if rewritten:
+                        e["sdxl_prompt"] = rewritten
+                        self.log(f"  {e['id']}: rewritten")
+                    else:
+                        self.log(f"  {e['id']}: rewrite failed, keeping source text")
+                e["sdxl_prompt"] = clip_trim.trim_prompt(e["sdxl_prompt"])
+                e["prompt_generator"] = comfy_backend.GENERATOR_SDXL
             self._set_entry_pips(e["id"], "queued", only_if=("active",))
             self.state["prep_done"] = n
             self._update_rate(n, len(entries))
@@ -930,6 +979,7 @@ class RunManager:
             entries,
             size=tuple(self.state["size"]),
             variants=self.state["variants"],
+            generator=self._generator(),
         )
         manifest_path = run_dir / "manifest.json"
         manifest_builder.write_manifest(manifest, manifest_path)
@@ -960,6 +1010,9 @@ class RunManager:
             self.log(f"refining prompts from QA feedback with Qwen on {llm_name} ({llm_url})")
         else:
             self.log(f"Qwen on {llm_name} ({llm_url}) not up; keeping previous prompts")
+        flux = self._generator() == comfy_backend.GENERATOR_COMFY
+        if flux:
+            self.log("FLUX.2 klein refinement: rich natural-language prompts, no 77-token CLIP trim")
 
         for n, e in enumerate(entries, 1):
             if self.cancel_requested:
@@ -969,11 +1022,19 @@ class RunManager:
             self._persist_state()
             prev = e.get("previous_prompt") or e.get("sdxl_prompt") or ""
             gen = e.get("generation")
+            spec = _structured_spec(e)
             if up:
-                refined = prompts.refine_prompt(
-                    e.get("description") or "", prev, e.get("previous_qa") or {},
-                    user_note=e.get("user_note") or "", base_url=llm_url)
-                refined = clip_trim.strip_style_boilerplate(refined) if refined else ""
+                if flux:
+                    refined = prompts.refine_prompt(
+                        e.get("description") or "", prev, e.get("previous_qa") or {},
+                        user_note=e.get("user_note") or "", base_url=llm_url,
+                        generator=comfy_backend.GENERATOR_COMFY, **_spec_kw(spec))
+                else:
+                    refined = prompts.refine_prompt(
+                        e.get("description") or "", prev, e.get("previous_qa") or {},
+                        user_note=e.get("user_note") or "", base_url=llm_url,
+                        **_spec_kw(spec))
+                    refined = clip_trim.strip_style_boilerplate(refined) if refined else ""
                 if refined and refined.strip() != prev.strip():
                     e["sdxl_prompt"] = refined
                     e["refinement_note"] = "refined from QA feedback"
@@ -989,7 +1050,13 @@ class RunManager:
             else:
                 e["sdxl_prompt"] = prev
                 e["refinement_note"] = "LLM offline; kept previous prompt"
-            e["sdxl_prompt"] = clip_trim.trim_prompt(e["sdxl_prompt"])
+            if flux:
+                e["sdxl_prompt"] = prompts.cap_flux_prompt(e["sdxl_prompt"])
+                e["flux_prompt"] = e["sdxl_prompt"]
+                e["prompt_generator"] = comfy_backend.GENERATOR_COMFY
+            else:
+                e["sdxl_prompt"] = clip_trim.trim_prompt(e["sdxl_prompt"])
+                e["prompt_generator"] = comfy_backend.GENERATOR_SDXL
             self._set_entry_pips(e["id"], "queued", only_if=("active",))
             self.state["prep_done"] = n
             self._update_rate(n, len(entries))
@@ -1004,6 +1071,7 @@ class RunManager:
             size=tuple(self.state["size"]),
             variants=self.state["variants"],
             base_seed=manifest_builder.DEFAULT_BASE_SEED + 1000 * gen_offset,
+            generator=self._generator(),
         )
         manifest_path = run_dir / "manifest.json"
         manifest_builder.write_manifest(manifest, manifest_path)
