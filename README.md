@@ -20,7 +20,8 @@ Tuned for an RTX 3070 (8 GB) with MoE experts offloaded to system RAM: `--load-m
    - `Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf`
    - `mmproj-F16.gguf`
 2. In Unraid, install **Docker Compose Manager**, add a stack named `llama-qwen4`, and paste `monolith/docker-compose.yml`.
-3. Compose Up. The container listens on `http://192.168.53.51:8080` (custom network `br0.3`).
+3. Copy `monolith/monitor/` (`server.py`, `index.html`, `docker-compose.yml`) into `/mnt/user/appdata/llama-cpp/monitor/`.
+4. Compose Up. `llama-qwen4` listens on `http://192.168.53.51:8080` (custom network `br0.3`), and the **LLAMA CORE // MISSION CONTROL — MONOLITH** sidecar `llama-qwen4-monitor` serves <http://192.168.53.51:8090/>. The `llama-qwen4` **WebUI** link opens Mission Control. See `monolith/monitor/README.md`.
 
 Health check:
 

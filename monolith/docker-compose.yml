@@ -6,7 +6,7 @@ services:
     shm_size: "1g"
     labels:
       net.unraid.docker.icon: "https://raw.githubusercontent.com/genopimp/sprite-codex-stack/main/assets/llama-qwen4-docker.png"
-      net.unraid.docker.webui: "http://192.168.53.51:8080/"
+      net.unraid.docker.webui: "http://192.168.53.51:8090/"
     environment:
       - TZ=America/New_York
       - NVIDIA_VISIBLE_DEVICES=all
@@ -76,6 +76,44 @@ services:
       - "20"
       - --min-p
       - "0.0"
+      - --metrics
+
+
+  # LLAMA CORE // MISSION CONTROL for Monolith (Linux port of the Alienware monitor).
+  # Shares llama-qwen4's network namespace, so it reaches llama-server at 127.0.0.1:8080
+  # and serves the dashboard on 192.168.53.51:8090. Shares its PID namespace so the
+  # llama-server RSS / CPU can be read from /proc.
+  llama-qwen4-monitor:
+    image: python:3.12-slim
+    container_name: llama-qwen4-monitor
+    restart: unless-stopped
+    network_mode: "service:llama-qwen4"
+    pid: "service:llama-qwen4"
+    depends_on:
+      - llama-qwen4
+    environment:
+      - TZ=America/New_York
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=utility
+      - LLAMA_URL=http://127.0.0.1:8080
+      - PORT=8090
+      - HOST=0.0.0.0
+      - NODE_NAME=MONOLITH // RTX 3070
+      - MODEL_LABEL=Qwen4-35B-A3B
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - /mnt/user/appdata/llama-cpp/monitor:/app:ro
+      - /mnt/user/appdata/llama-cpp/models:/models:ro
+    command: ["python3", "-u", "/app/server.py"]
+    labels:
+      net.unraid.docker.icon: "https://raw.githubusercontent.com/genopimp/sprite-codex-stack/main/assets/llama-qwen4-docker.png"
+      net.unraid.docker.webui: "http://192.168.53.51:8090/"
 
 networks:
   br0_3:
