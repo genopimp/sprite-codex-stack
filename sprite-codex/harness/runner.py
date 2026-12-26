@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -259,10 +260,57 @@ def check_llm_health(llm_target=None, llm_url=None, timeout: float = 3.0) -> dic
     return result
 
 
+# Serializes JSON writes so threads in this process never race each other on
+# the same state file (Windows raises [WinError 5] Access is denied on replace).
+_WRITE_LOCK = threading.Lock()
+_REPLACE_ATTEMPTS = 10
+_DIRECT_WRITE_ATTEMPTS = 3
+
+
+def _replace_backoff(attempt: int) -> float:
+    return min(0.02 * (attempt + 1), 0.15)
+
+
 def write_json_atomic(path: Path, obj) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    """Write JSON to `path` via a unique temp file + os.replace.
+
+    On Windows, os.replace() raises PermissionError ([WinError 5]) when another
+    thread/process or an antivirus/indexer briefly holds a handle on the target
+    or the temp file. We retry with a short backoff, and if the replace keeps
+    being denied, fall back to writing the target directly. The temp file is
+    always cleaned up.
+    """
+    path = Path(path)
+    data = json.dumps(obj, indent=2, ensure_ascii=False)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    with _WRITE_LOCK:
+        try:
+            tmp.write_text(data, encoding="utf-8")
+            last_exc: OSError | None = None
+            for attempt in range(_REPLACE_ATTEMPTS):
+                try:
+                    os.replace(tmp, path)
+                    return
+                except OSError as exc:  # includes PermissionError (WinError 5/32)
+                    last_exc = exc
+                    if attempt < _REPLACE_ATTEMPTS - 1:
+                        time.sleep(_replace_backoff(attempt))
+            if not isinstance(last_exc, PermissionError):
+                raise last_exc  # type: ignore[misc]
+            # Replace kept being denied: write straight to the target.
+            for attempt in range(_DIRECT_WRITE_ATTEMPTS):
+                try:
+                    path.write_text(data, encoding="utf-8")
+                    return
+                except OSError:
+                    if attempt == _DIRECT_WRITE_ATTEMPTS - 1:
+                        raise
+                    time.sleep(_replace_backoff(attempt))
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 # ---------------------------------------------------------------- run manager
 class RunManager:
     """Owns at most one active run. Thread-safe state persisted to
@@ -299,7 +347,14 @@ class RunManager:
         run_dir.mkdir(parents=True, exist_ok=True)
         snap = dict(self.state)
         snap["log"] = list(self._log)[-200:]
-        write_json_atomic(run_dir / "state.json", snap)
+        try:
+            write_json_atomic(run_dir / "state.json", snap)
+        except OSError as exc:
+            # A transient file lock must never kill the pipeline thread; the
+            # in-memory state is still served by /api/status and the next
+            # persist will write the latest snapshot.
+            print(f"[warn] could not persist state.json for {rid}: {exc}",
+                  file=sys.stderr, flush=True)
 
     def set_stage(self, stage: str, **extra) -> None:
         prev = self.state.get("stage")
@@ -840,4 +895,4 @@ if __name__ == "__main__":
     print(f"started run {rid}")
     while MANAGER.busy():
         time.sleep(1.0)
-    print(json.dumps(MANAGER.snapshot(), indent=2))
+    print(json.dumps(MANAGER.snapshot(), indent=2))
