@@ -479,6 +479,10 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 return self._send_error_json(404, f"unknown concept '{cid}'")
             self._send_json({"ok": True, "deleted": cid})
 
+        def _api_concepts_clear(self):
+            count = self._concepts().clear_all()
+            self._send_json({"ok": True, "cleared": count, "concepts": []})
+
         def _api_concepts_import(self):
             body = _read_json_body(self)
             src = self._resolve_source(str(body.get("path") or ""))
@@ -689,6 +693,7 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 if path.startswith("/api/concepts/"):
                     action = path[len("/api/concepts/"):].strip("/")
                     fn = {
+                        "clear": self._api_concepts_clear,
                         "import": self._api_concepts_import,
                         "generate": self._api_concepts_generate,
                         "enrich": self._api_concepts_enrich,
@@ -810,6 +815,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
         def do_DELETE(self):
             path = urlparse(self.path).path
             try:
+                if path.rstrip("/") == "/api/concepts":
+                    return self._api_concepts_clear()
                 if path.startswith("/api/concepts/"):
                     return self._api_concepts_delete(path[len("/api/concepts/"):])
                 return self._send_error_json(404, "not found")

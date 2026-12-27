@@ -186,6 +186,61 @@ class TestCutout(unittest.TestCase):
         self.assertEqual(a.getpixel((295, 225)), 255)  # white eye inside outline kept
         self.assertEqual(cut.mode, "RGBA")
 
+    def test_enclosed_background_hole_removed(self):
+        # Mid-grey backdrop with a ring whose centre is backdrop colour but
+        # unreachable from the border.
+        img = Image.new("RGB", (512, 512), (150, 152, 156))
+        d = ImageDraw.Draw(img)
+        d.ellipse((120, 120, 392, 392), fill=(150, 152, 156), outline=(18, 18, 22), width=14)
+        d.ellipse((200, 200, 312, 312), fill=(170, 40, 50), outline=(18, 18, 22), width=10)
+        cut = comfy_backend.remove_background_flood(img)
+        a = cut.getchannel("A")
+        self.assertEqual(a.getpixel((5, 5)), 0)
+        self.assertEqual(a.getpixel((256, 150)), 0)   # enclosed background hole
+        self.assertEqual(a.getpixel((256, 256)), 255)  # red centre kept
+        self.assertEqual(a.getpixel((256, 205)), 255)  # ring kept? (outline band)
+
+    def test_bright_white_highlight_on_grey_backdrop_preserved(self):
+        img = Image.new("RGB", (512, 512), (160, 162, 166))
+        d = ImageDraw.Draw(img)
+        d.ellipse((140, 100, 372, 420), fill=(90, 60, 140), outline=(16, 16, 20), width=10)
+        d.ellipse((220, 200, 290, 270), fill=(255, 255, 255), outline=(16, 16, 20), width=6)
+        d.rectangle((300, 300, 330, 330), fill=(250, 250, 248))
+        cut = comfy_backend.remove_background_flood(img)
+        a = cut.getchannel("A")
+        self.assertEqual(a.getpixel((5, 5)), 0)
+        self.assertEqual(a.getpixel((255, 235)), 255)  # white eye kept
+        self.assertEqual(a.getpixel((315, 315)), 255)  # white highlight kept
+
+    def test_checkerboard_backdrop_and_halo_cleanup(self):
+        img = Image.new("RGB", (512, 512), (255, 255, 255))
+        d = ImageDraw.Draw(img)
+        tile = 16
+        for ty in range(0, 512, tile):
+            for tx in range(0, 512, tile):
+                if (tx // tile + ty // tile) % 2:
+                    d.rectangle((tx, ty, tx + tile - 1, ty + tile - 1), fill=(236, 236, 237))
+        d.ellipse((150, 110, 362, 410), fill=(180, 120, 40), outline=(20, 20, 24), width=10)
+        # enclosed checker pocket inside the body
+        d.rectangle((230, 230, 282, 282), fill=(236, 236, 237), outline=(20, 20, 24), width=4)
+        d.rectangle((256, 234, 278, 278), fill=(255, 255, 255))
+        cut = comfy_backend.remove_background_flood(img)
+        a = cut.getchannel("A")
+        for pt in ((4, 4), (20, 4), (4, 20), (507, 507), (490, 507), (256, 20)):
+            self.assertEqual(a.getpixel(pt), 0, pt)
+        self.assertEqual(a.getpixel((200, 200)), 255)  # body kept
+        self.assertEqual(a.getpixel((245, 256)), 0)    # enclosed darker tile removed
+        self.assertEqual(a.getpixel((267, 256)), 0)    # enclosed white tile removed with it
+        # no light halo: opaque pixels adjacent to transparency are not near-white
+        import numpy as np
+        arr = np.asarray(cut).astype(int)
+        op = arr[:, :, 3] > 0
+        near = np.zeros_like(op)
+        near[1:] |= ~op[:-1]; near[:-1] |= ~op[1:]; near[:, 1:] |= ~op[:, :-1]; near[:, :-1] |= ~op[:, 1:]
+        edge = op & near
+        light = edge & (arr[:, :, :3].min(axis=2) > 225)
+        self.assertLess(int(light.sum()), 0.05 * max(1, int(edge.sum())))
+
     def test_postprocess_outputs_64_rgba(self):
         raw = Image.open(io.BytesIO(sample_png()))
         cut, snapped, banded = comfy_backend.postprocess_sprite(raw, (64, 64))

@@ -477,26 +477,18 @@ def _border_pixels(rgb: np.ndarray, band: int = 3) -> np.ndarray:
         rgb[:, :b, :].reshape(-1, 3), rgb[:, -b:, :].reshape(-1, 3)])
 
 
-def remove_background_flood(img: Image.Image, tol: float = 42.0,
-                            soft: float = 18.0) -> Image.Image:
-    """Border flood-fill background removal.
+def _dilate4(mask: np.ndarray) -> np.ndarray:
+    """4-connected dilation, no wrap-around."""
+    n = mask.copy()
+    n[1:, :] |= mask[:-1, :]
+    n[:-1, :] |= mask[1:, :]
+    n[:, 1:] |= mask[:, :-1]
+    n[:, :-1] |= mask[:, 1:]
+    return n
 
-    The background colour is the median of the outer border. Pixels within
-    `tol` (RGB euclidean distance) of it AND connected to the border through
-    other such pixels become transparent. Interior light pixels enclosed by
-    the sprite (skulls, eyes, highlights) are never reached, so they stay.
-    A soft band (tol .. tol+soft) on the cut edge gets partial alpha to avoid
-    a hard halo; alpha is then cleaned (tiny specks dropped)."""
-    rgba = np.asarray(img.convert("RGBA")).copy()
-    rgb = rgba[:, :, :3].astype(np.float32)
-    h, w = rgb.shape[:2]
-    border = _border_pixels(rgb).astype(np.float32)
-    bg = np.median(border, axis=0)
-    dist = np.sqrt(((rgb - bg) ** 2).sum(axis=2))
-    cand = dist <= float(tol)
-    # already-transparent input stays background
-    cand |= rgba[:, :, 3] < 128
 
+def _flood_from_border(cand: np.ndarray) -> np.ndarray:
+    h, w = cand.shape
     bgmask = np.zeros((h, w), dtype=bool)
     dq = deque()
     for x in range(w):
@@ -515,22 +507,191 @@ def remove_background_flood(img: Image.Image, tol: float = 42.0,
             if 0 <= ny < h and 0 <= nx < w and cand[ny, nx] and not bgmask[ny, nx]:
                 bgmask[ny, nx] = True
                 dq.append((ny, nx))
+    return bgmask
 
-    alpha = np.where(bgmask, 0, 255).astype(np.uint8)
-    # soft edge: foreground pixels touching the removed background whose colour
-    # is close to the background fade proportionally (anti-aliased fringe).
-    if soft > 0:
-        near = np.zeros_like(bgmask)
-        near[1:, :] |= bgmask[:-1, :]
-        near[:-1, :] |= bgmask[1:, :]
-        near[:, 1:] |= bgmask[:, :-1]
-        near[:, :-1] |= bgmask[:, 1:]
-        fringe = near & ~bgmask & (dist < float(tol) + float(soft))
-        if fringe.any():
-            frac = (dist[fringe] - float(tol)) / float(soft)
-            alpha[fringe] = np.clip(frac * 255.0, 0, 255).astype(np.uint8)
-    # alpha cleanup: drop nearly invisible fringe pixels
-    alpha[alpha < 24] = 0
+
+def _label4(mask: np.ndarray):
+    """4-connected components. Returns list of (ys, xs) index arrays."""
+    h, w = mask.shape
+    seen = np.zeros((h, w), dtype=bool)
+    comps = []
+    ys, xs = np.nonzero(mask)
+    for y0, x0 in zip(ys.tolist(), xs.tolist()):
+        if seen[y0, x0]:
+            continue
+        stack = [(y0, x0)]
+        seen[y0, x0] = True
+        cy, cx = [], []
+        while stack:
+            y, x = stack.pop()
+            cy.append(y)
+            cx.append(x)
+            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        comps.append((np.asarray(cy), np.asarray(cx)))
+    return comps
+
+
+def _shift_fg(lum: np.ndarray, fg: np.ndarray, dy: int, dx: int):
+    """Neighbour luminance and foreground flag at offset (dy, dx), no wrap."""
+    h, w = lum.shape
+    sh = np.zeros_like(lum)
+    sh_fg = np.zeros_like(fg)
+    ys = slice(max(dy, 0), h + min(dy, 0))
+    xs = slice(max(dx, 0), w + min(dx, 0))
+    yd = slice(max(-dy, 0), h + min(-dy, 0))
+    xd = slice(max(-dx, 0), w + min(-dx, 0))
+    sh[yd, xd] = lum[ys, xs]
+    sh_fg[yd, xd] = fg[ys, xs]
+    return sh, sh_fg
+
+
+def _checker_modes(border: np.ndarray):
+    """If the border looks like a neutral light/dark checkerboard, return its
+    two tile colours (dark, light); otherwise None."""
+    sat = border.max(axis=1) - border.min(axis=1)
+    if float((sat <= 16).mean()) < 0.8:
+        return None
+    lum = border @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    p20 = float(np.percentile(lum, 20))
+    p80 = float(np.percentile(lum, 80))
+    if p80 - p20 < 12.0:
+        return None
+    mid = (p20 + p80) / 2.0
+    dark = border[lum <= mid]
+    light = border[lum > mid]
+    n = float(len(border))
+    if len(dark) < 0.15 * n or len(light) < 0.15 * n:
+        return None
+    c_dark = np.median(dark, axis=0)
+    c_light = np.median(light, axis=0)
+    sep = float(np.linalg.norm(c_dark - c_light))
+    if sep < 14.0 or sep > 90.0:
+        return None
+    for grp, c in ((dark, c_dark), (light, c_light)):
+        if float(np.percentile(np.sqrt(((grp - c) ** 2).sum(axis=1)), 80)) > 12.0:
+            return None
+    return c_dark.astype(np.float32), c_light.astype(np.float32)
+
+
+def _dist_to_segment(rgb: np.ndarray, c1: np.ndarray, c2: np.ndarray) -> np.ndarray:
+    """RGB distance from each pixel to the segment between two colours."""
+    v = c2 - c1
+    vv = float(np.dot(v, v)) or 1.0
+    t = np.clip(((rgb - c1) * v).sum(axis=2) / vv, 0.0, 1.0)
+    proj = c1 + t[:, :, None] * v
+    return np.sqrt(((rgb - proj) ** 2).sum(axis=2))
+
+
+def remove_background_flood(img: Image.Image, tol: float = 42.0,
+                            soft: float = 18.0) -> Image.Image:
+    """Background removal for flat sprite backdrops.
+
+    1. Exterior: flood-fill from the border through pixels close to the
+       median border colour. The tolerance is adaptive and tighter than the
+       legacy `tol`, so thin bright details (white filaments, drips) that are
+       distinct from a beige or grey backdrop are not eaten.
+    2. Enclosed holes: interior connected regions that closely match the
+       backdrop (tighter tolerance, similar chroma, flat colour, minimum
+       area) are removed even when the border flood cannot reach them, e.g.
+       background trapped inside coils or between limbs. Skipped when the
+       backdrop itself is near-white, because enclosed white sprite parts
+       (skulls, eyes) cannot be told apart from a white hole.
+    Checkerboard backdrops (two neutral tile colours on the border) are
+       detected first: the exterior flood then treats both tile colours and
+       the blend between them as background, and enclosed pockets that
+       contain the darker tile colour are removed.
+    3. Defringe: light anti-aliased halo pixels touching transparency that
+       sit against a darker outline are dropped, unless they border a
+       brighter detail (the edge of a white filament). Alpha is hard
+       (0 or 255) so 64x64 snaps have no grey halo.
+    `tol` and `soft` keep their old meaning as upper bounds.
+    """
+    rgba = np.asarray(img.convert("RGBA")).copy()
+    rgb = rgba[:, :, :3].astype(np.float32)
+    h, w = rgb.shape[:2]
+    border = _border_pixels(rgb).astype(np.float32)
+    bg = np.median(border, axis=0)
+    bdist = np.sqrt(((border - bg) ** 2).sum(axis=1))
+    p95 = float(np.percentile(bdist, 95))
+    dist = np.sqrt(((rgb - bg) ** 2).sum(axis=2))
+
+    ext_tol = float(np.clip(p95 * 2.0 + 6.0, 10.0, min(float(tol), 24.0)))
+    hole_tol = float(min(float(tol) * 0.65, max(16.0, p95 * 2.0 + 10.0)))
+
+    checker = _checker_modes(border)
+    if checker is not None:
+        # Checkerboard backdrop: both tile colours (and the anti-aliased
+        # blend between them) count as background for the exterior flood.
+        seg = _dist_to_segment(rgb, checker[0], checker[1])
+        # Darker tile edges / soft contact shading sit a little below the
+        # darker tile colour; include neutral pixels just darker than it.
+        axis = checker[1] - checker[0]
+        axis = axis / (float(np.linalg.norm(axis)) or 1.0)
+        along = ((rgb - checker[0]) * axis).sum(axis=2)
+        perp = np.sqrt(np.maximum(((rgb - checker[0]) ** 2).sum(axis=2) - along ** 2, 0.0))
+        darker_bg = (along < 0) & (along >= -20.0) & (perp <= 10.0)
+        cand = (seg <= 14.0) | darker_bg | (rgba[:, :, 3] < 128)
+    else:
+        cand = (dist <= ext_tol) | (rgba[:, :, 3] < 128)
+    bgmask = _flood_from_border(cand)
+
+    lum = rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    chroma = rgb - lum[:, :, None]
+    bg_lum = float(bg @ np.array([0.299, 0.587, 0.114], dtype=np.float32))
+    bg_ch = bg - bg_lum
+    cdist = np.sqrt(((chroma - bg_ch) ** 2).sum(axis=2))
+    near_white_bg = bool(bg.min() >= 232 and (bg.max() - bg.min()) <= 12)
+
+    holes = np.zeros((h, w), dtype=bool)
+    sat_all = rgb.max(axis=2) - rgb.min(axis=2)
+    scale = (h * w) / float(512 * 512)
+    min_area = max(6, int(round(12 * scale)))
+    if checker is not None:
+        # Enclosed checkerboard pockets: regions matching either tile colour.
+        # Only pockets that contain the darker tile are removed, so an
+        # enclosed pure-white highlight is kept.
+        hole_cand = ((~bgmask) & (rgba[:, :, 3] >= 128) & (seg <= 12.0)
+                     & (sat_all <= 16.0))
+        dark_tile = np.sqrt(((rgb - checker[0]) ** 2).sum(axis=2)) <= 12.0
+        for ys, xs in _label4(hole_cand):
+            if len(ys) < min_area:
+                continue
+            if not dark_tile[ys, xs].any():
+                continue
+            holes[ys, xs] = True
+    elif not near_white_bg:
+        hole_cand = ((~bgmask) & (rgba[:, :, 3] >= 128)
+                     & (dist <= hole_tol) & (cdist <= 6.0))
+        for ys, xs in _label4(hole_cand):
+            if len(ys) < min_area:
+                continue
+            if float(rgb[ys, xs].std(axis=0).mean()) > 16.0:
+                continue
+            holes[ys, xs] = True
+    removed = bgmask | holes
+
+    limit = float(tol) + float(soft)
+    sat = rgb.max(axis=2) - rgb.min(axis=2)
+    offsets = [(dy, dx) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
+    for _ in range(2):
+        near = _dilate4(removed) & ~removed
+        blendish = (cdist <= 10.0) | (sat <= 28)
+        darker = np.zeros_like(removed)
+        brighter = np.zeros_like(removed)
+        fg = ~removed
+        for dy, dx in offsets:
+            sh, sh_fg = _shift_fg(lum, fg, dy, dx)
+            darker |= sh_fg & (sh < lum - 28)
+            brighter |= sh_fg & (sh > lum + 18) & (sh > bg_lum + 12)
+        drop = near & (dist < limit) & blendish & darker & ~brighter
+        if not drop.any():
+            break
+        removed |= drop
+
+    alpha = np.where(removed, 0, 255).astype(np.uint8)
     rgba[:, :, 3] = np.minimum(rgba[:, :, 3], alpha)
     return Image.fromarray(rgba, "RGBA")
 

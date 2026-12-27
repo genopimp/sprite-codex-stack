@@ -545,6 +545,7 @@
     <button type="button" class="small" id="btncoptimize">Optimize Prompts (SDXL + FLUX)</button>
     <button type="button" class="small primary" id="btncrender">Render Selected &rarr;</button>
     <button type="button" class="small" id="btncexport">Export JSON</button>
+    <button type="button" class="small danger" id="btncclear" disabled title="Delete every saved concept">Clear All</button>
     <span class="cstatus" id="cbatchstatus"></span>
     <span class="cstatus" id="cconceptcount"></span>
   </div>
@@ -1612,6 +1613,7 @@ function renderConcepts() {
     : '<div class="empty">No concepts yet. Generate with Qwen, import a JSON source, or send a Loop sprite here with &rarr; Concept.</div>';
   $("cselcount").textContent = CSTATE.selected.size + " selected";
   $("cselectall").checked = CSTATE.concepts.length > 0 && CSTATE.selected.size === CSTATE.concepts.length;
+  $("btncclear").disabled = CSTATE.busy || CSTATE.concepts.length === 0;
   $("cconceptcount").textContent = CSTATE.concepts.length + " concept" + (CSTATE.concepts.length === 1 ? "" : "s");
 }
 
@@ -1654,6 +1656,7 @@ function setConceptBusy(on, msg, where) {
   const s = $(where || "cstatus");
   if (s) { s.textContent = msg || ""; s.classList.toggle("busy", !!on); }
   if (!on) updateLoopConceptsBtn();
+  const clr = $("btncclear"); if (clr) clr.disabled = on || CSTATE.concepts.length === 0;
 }
 
 function llmBody(extra) { return Object.assign({ llm_target: selectedLlmTarget() }, extra || {}); }
@@ -1778,6 +1781,17 @@ $("btncnew").addEventListener("click", async () => {
 $("cselectall").addEventListener("change", () => {
   CSTATE.selected = $("cselectall").checked ? new Set(CSTATE.concepts.map(c => c.id)) : new Set();
   renderConcepts();
+});
+$("btncclear").addEventListener("click", async () => {
+  if (!CSTATE.concepts.length) return;
+  if (!confirm("Clear all saved concepts?")) return;
+  try {
+    const data = await api("/api/concepts/clear", { method: "POST" });
+    CSTATE.selected = new Set();
+    CSTATE.fresh = new Set();
+    await loadConcepts();
+    toast("Cleared " + (data.cleared || 0) + " concept" + (data.cleared === 1 ? "" : "s") + ".");
+  } catch (e) { toast("Could not clear concepts: " + e.message); }
 });
 $("btncenrich").addEventListener("click", () => conceptsAction("enrich", [...CSTATE.selected]));
 $("btncoptimize").addEventListener("click", () => conceptsAction("optimize", [...CSTATE.selected]));

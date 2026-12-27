@@ -196,6 +196,15 @@ class ConceptStore:
             self._save(store)
             return True
 
+    def clear_all(self) -> int:
+        """Remove every saved concept. Returns how many were cleared."""
+        with _LOCK:
+            store = self._load()
+            count = len(store["concepts"])
+            store["concepts"] = []
+            self._save(store)
+            return count
+
     def select(self, ids=None) -> list:
         items = self.list_concepts()
         if ids is None:

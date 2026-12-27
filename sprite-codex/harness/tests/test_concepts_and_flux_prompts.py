@@ -258,6 +258,18 @@ class ConceptStoreTests(unittest.TestCase):
         self.assertFalse(self.store.delete_concept("lantern_monk"))
         self.assertEqual(self.store.list_concepts(), [])
 
+    def test_clear_all(self):
+        self.assertEqual(self.store.clear_all(), 0)
+        self.store.upsert_concept({"name": "A", "description": "a"})
+        self.store.upsert_concept({"name": "B", "description": "b"})
+        self.assertEqual(self.store.clear_all(), 2)
+        self.assertEqual(self.store.list_concepts(), [])
+        data = json.loads((self.root / "harness" / "concepts.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["concepts"], [])
+        # store still usable afterwards
+        self.store.upsert_concept({"name": "C", "description": "c"})
+        self.assertEqual(len(self.store.list_concepts()), 1)
+
     def test_import_archetypes_shape_without_duplicates(self):
         src = REPO / "archetypes.json"
         if not src.exists():
@@ -438,6 +450,23 @@ class ConceptApiTests(unittest.TestCase):
             self.assertEqual(st, 404)
         st, d = self.req("GET", "/api/concepts")
         self.assertEqual(d["count"], 2)
+
+    def test_clear_all_endpoints(self):
+        for name in ("Bog Witch", "Lantern Monk", "Clay Pot"):
+            st, _ = self.req("POST", "/api/concepts", {"name": name, "description": name})
+            self.assertEqual(st, 200)
+        st, d = self.req("POST", "/api/concepts/clear")
+        self.assertEqual(st, 200, d)
+        self.assertEqual(d, {"ok": True, "cleared": 3, "concepts": []})
+        st, d = self.req("GET", "/api/concepts")
+        self.assertEqual((st, d["count"]), (200, 0))
+        st, _ = self.req("POST", "/api/concepts", {"name": "Again", "description": "x"})
+        self.assertEqual(st, 200)
+        st, d = self.req("DELETE", "/api/concepts")
+        self.assertEqual(st, 200, d)
+        self.assertEqual(d, {"ok": True, "cleared": 1, "concepts": []})
+        st, d = self.req("DELETE", "/api/concepts")
+        self.assertEqual((st, d["cleared"]), (200, 0))
 
 
 if __name__ == "__main__":
