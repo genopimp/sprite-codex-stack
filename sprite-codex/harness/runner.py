@@ -891,6 +891,11 @@ class RunManager:
                 ok = comfy_backend.free_comfy_vram()
                 self.log("ComfyUI VRAM released before local Qwen QA" if ok
                          else "WARNING: ComfyUI /free did not succeed")
+                stopped = comfy_backend.stop_comfy()
+                if stopped:
+                    self.log(f"stopped ComfyUI PID {stopped} so local Qwen runs at full speed")
+                else:
+                    self.log("WARNING: could not stop ComfyUI; local Qwen QA may be slow")
         except Exception as exc:  # noqa: BLE001
             self.log(f"WARNING: could not free ComfyUI VRAM: {exc}")
 
@@ -1319,6 +1324,12 @@ class RunManager:
             return False
         self.log("ComfyUI ready: " + str(info.get("message"))
                  + (" (auto-started)" if info.get("started") else ""))
+        if any(str(e.get("render_mode") or "").strip().lower() == comfy_backend.RENDER_MODE_TILE
+               for e in entries):
+            if comfy_backend.ensure_tile_nodes(log=self.log):
+                self.log("seamless tile mode: per-step latent roll + wrap-around decode")
+            else:
+                self.log("WARNING: seamless tile nodes unavailable; tiles render without wrap")
         self.set_stage("rendering")
         order = [p["id"] for p in self._pips()]
         nxt = next((p for p in self._pips() if p.get("status") == "queued"), None)
@@ -1398,6 +1409,8 @@ class RunManager:
             }
             if meta.get("render_mode"):
                 index[f"{cat}/{iid}_v{k}"]["render_mode"] = meta["render_mode"]
+                if meta.get("seamless"):
+                    index[f"{cat}/{iid}_v{k}"]["seamless"] = True
                 self._tile_meta[f"{cat}/{iid}_v{k}"] = {
                     "render_mode": meta["render_mode"], "crop": meta.get("crop")}
             if meta.get("crop"):
@@ -1543,6 +1556,8 @@ class RunManager:
         else:
             try:
                 img = qa.prepare_qa_image(snapped)
+                if str(e.get("render_mode") or "").strip().lower() == comfy_backend.RENDER_MODE_TILE:
+                    img = qa.tile_repeat_preview(img)
                 uri = qa.image_to_data_uri(img)
                 # Tile/backdrop entries are intentionally opaque: score them
                 # with the rubric that does not penalise missing transparency.

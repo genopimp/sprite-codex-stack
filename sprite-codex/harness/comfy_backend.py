@@ -218,6 +218,91 @@ def check_comfy_health(comfy_url: str = DEFAULT_COMFY_URL, timeout: float = 2.5)
     return res
 
 
+# ---------------------------------------------------------------- seamless tiles
+TILE_NODE_FILE = "sprite_codex_tiles.py"
+TILE_NODE_SRC = Path(__file__).resolve().parent / "comfy_nodes" / TILE_NODE_FILE
+TILE_MODEL_NODE = "SpriteCodexTileModel"
+TILE_DECODE_NODE = "SpriteCodexWrapDecode"
+# More steps than the sprite default give the per-step roll more offsets.
+TILE_STEPS = 8
+TILE_DECODE_PAD = 6
+BACKDROP_LONG_SIDE = 1024
+_tile_node_cache: dict = {}
+
+
+def install_tile_nodes(comfy_dir: str = DEFAULT_COMFY_DIR) -> bool:
+    """Copy the harness's seamless-tile node file into ComfyUI/custom_nodes.
+    Returns True when the file was created or changed."""
+    root = Path(comfy_dir)
+    if not (root / "main.py").is_file() or not TILE_NODE_SRC.is_file():
+        return False
+    dst = root / "custom_nodes" / TILE_NODE_FILE
+    data = TILE_NODE_SRC.read_bytes()
+    try:
+        if dst.is_file() and dst.read_bytes() == data:
+            return False
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(data)
+        return True
+    except OSError:
+        return False
+
+
+def tile_nodes_available(comfy_url: str = DEFAULT_COMFY_URL, refresh: bool = False) -> bool:
+    """True when the running ComfyUI has loaded the seamless-tile nodes."""
+    base = _base(comfy_url)
+    if not refresh and _tile_node_cache.get(base):
+        return True
+    ok = False
+    try:
+        _, info = _get_json_api(base, "object_info/" + TILE_MODEL_NODE, 10.0)
+        ok = isinstance(info, dict) and TILE_MODEL_NODE in info
+    except Exception:  # noqa: BLE001
+        ok = False
+    _tile_node_cache[base] = ok
+    return ok
+
+
+def _find_node(wf: dict, class_type: str):
+    for nid, n in wf.items():
+        if isinstance(n, dict) and n.get("class_type") == class_type:
+            return nid, n
+    return None, None
+
+
+def make_seamless_workflow(wf: dict, seed: int, steps: int = TILE_STEPS) -> dict:
+    """Insert the per-step latent roll before the guider and swap the VAE
+    decode for the circular-padded one. Returns the same dict, modified."""
+    _, guider = _find_node(wf, "CFGGuider")
+    did, dec = _find_node(wf, "VAEDecode")
+    _, sched = _find_node(wf, "Flux2Scheduler")
+    if guider is None or dec is None or sched is None:
+        raise ComfyError("workflow is missing CFGGuider, VAEDecode or Flux2Scheduler")
+    nid = "sc_tile_model"
+    wf[nid] = {"class_type": TILE_MODEL_NODE,
+               "inputs": {"model": guider["inputs"]["model"], "seed": int(seed)},
+               "_meta": {"title": "Seamless tile roll"}}
+    guider["inputs"]["model"] = [nid, 0]
+    sched["inputs"]["steps"] = max(int(sched["inputs"].get("steps") or 0), int(steps))
+    wf[did] = {"class_type": TILE_DECODE_NODE,
+               "inputs": {"samples": dec["inputs"]["samples"], "vae": dec["inputs"]["vae"],
+                          "pad": TILE_DECODE_PAD},
+               "_meta": {"title": "Wrap-around VAE decode"}}
+    return wf
+
+
+def backdrop_render_size(size=(256, 144), long_side: int = BACKDROP_LONG_SIDE):
+    """FLUX-valid (multiples of 16) render size with the target's aspect
+    ratio, e.g. 256x144 -> 1024x576."""
+    tw, th = int(size[0]), int(size[1])
+    if tw <= 0 or th <= 0:
+        return 512, 512
+    scale = long_side / max(tw, th)
+    w = max(256, int(round(tw * scale / 16.0)) * 16)
+    h = max(256, int(round(th * scale / 16.0)) * 16)
+    return w, h
+
+
 def ensure_comfy_running(comfy_url: str = DEFAULT_COMFY_URL,
                          comfy_dir: str = DEFAULT_COMFY_DIR,
                          wait_s: float = 45.0, log=None) -> dict:
@@ -236,6 +321,7 @@ def ensure_comfy_running(comfy_url: str = DEFAULT_COMFY_URL,
         info["started"] = False
         info["message"] = f"ComfyUI offline and install not found at {root}"
         return info
+    install_tile_nodes(comfy_dir)
     parsed = urllib.parse.urlparse(_base(comfy_url))
     host = parsed.hostname or "127.0.0.1"
     port = str(parsed.port or 8188)
@@ -287,6 +373,75 @@ def free_comfy_vram(comfy_url: str = DEFAULT_COMFY_URL, timeout: float = 10.0) -
         return 200 <= int(code) < 300
     except Exception:  # noqa: BLE001
         return False
+
+
+def find_comfy_pids(comfy_url: str = DEFAULT_COMFY_URL, comfy_dir: str = DEFAULT_COMFY_DIR) -> list:
+    """PIDs of the local ComfyUI main.py serving comfy_url's port."""
+    if not IS_WIN:
+        return []
+    parsed = urllib.parse.urlparse(_base(comfy_url))
+    if (parsed.hostname or "") not in ("127.0.0.1", "localhost"):
+        return []
+    port = int(parsed.port or 8188)
+    ps = ("$c = Get-NetTCPConnection -LocalPort %d -State Listen -ErrorAction SilentlyContinue; "
+          "foreach ($i in ($c.OwningProcess | Sort-Object -Unique)) { "
+          "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $i); "
+          "if ($p) { Write-Output ($p.ProcessId.ToString() + '|' + $p.CommandLine) } }" % port)
+    try:
+        out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=30,
+                             creationflags=CREATE_NO_WINDOW).stdout
+    except Exception:  # noqa: BLE001
+        return []
+    return parse_comfy_pids(out, comfy_dir)
+
+
+def parse_comfy_pids(listing: str, comfy_dir: str = DEFAULT_COMFY_DIR) -> list:
+    """Keep only listeners whose command line is this ComfyUI's main.py."""
+    root = str(comfy_dir).replace("/", "\\").rstrip("\\").lower()
+    pids = []
+    for line in str(listing or "").splitlines():
+        pid, _, cmd = line.strip().partition("|")
+        c = cmd.replace("/", "\\").lower()
+        if pid.isdigit() and "main.py" in c and root in c:
+            pids.append(int(pid))
+    return pids
+
+
+def stop_comfy(comfy_url: str = DEFAULT_COMFY_URL, comfy_dir: str = DEFAULT_COMFY_DIR,
+               timeout: float = 30.0) -> list:
+    """Shut down the local ComfyUI process. An idle ComfyUI left running
+    after /free still stalls the local llama-server (run 20261229_165153:
+    every QA call timed out; with ComfyUI stopped the same call took ~6 s).
+    The next run auto-starts it again. Returns the stopped PIDs."""
+    pids = find_comfy_pids(comfy_url, comfy_dir)
+    for pid in pids:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                       capture_output=True, creationflags=CREATE_NO_WINDOW)
+    if pids:
+        _tile_node_cache.pop(_base(comfy_url), None)
+        deadline = time.time() + timeout
+        while time.time() < deadline and check_comfy_health(comfy_url, timeout=1.0).get("ok"):
+            time.sleep(0.5)
+        time.sleep(2.0)  # let the driver release the CUDA context
+    return pids
+
+
+def ensure_tile_nodes(comfy_url: str = DEFAULT_COMFY_URL, comfy_dir: str = DEFAULT_COMFY_DIR,
+                      log=None) -> bool:
+    """Make sure the running ComfyUI has the seamless-tile nodes, restarting
+    it once when an already-running instance was started without them."""
+    changed = install_tile_nodes(comfy_dir)
+    if not changed and tile_nodes_available(comfy_url, refresh=True):
+        return True
+    if not (Path(comfy_dir) / "custom_nodes" / TILE_NODE_FILE).is_file():
+        return False
+    if log:
+        log("restarting ComfyUI to load the seamless tile nodes")
+    if not stop_comfy(comfy_url, comfy_dir):
+        return tile_nodes_available(comfy_url, refresh=True)
+    info = ensure_comfy_running(comfy_url, comfy_dir, log=log)
+    return bool(info.get("ok")) and tile_nodes_available(comfy_url, refresh=True)
 
 
 # ---------------------------------------------------------------- workflow / prompt
@@ -803,16 +958,19 @@ def postprocess_sprite(raw: Image.Image, size=(64, 64), tol: float = 42.0):
 def postprocess_tile(raw: Image.Image, size=(64, 64)):
     """opaque_full_bleed_tile: keep the whole raw frame, no background
     removal, no crop, no padding. Downscale the full square to `size` with
-    nearest-neighbour and return a fully opaque RGBA image."""
+    nearest-neighbour and return a fully opaque RGBA image. Nearest
+    sampling reads each output pixel from inside its own source cell, so a
+    wrap-around source keeps its wrap."""
     size = (int(size[0]), int(size[1]))
     small = raw.convert("RGB").resize(size, Image.Resampling.NEAREST)
     return small.convert("RGBA")
 
 
 def postprocess_backdrop(raw: Image.Image, size=(256, 144)):
-    """opaque_full_frame: the render is square; centre-crop it to the target
-    aspect ratio (equal strips removed from top and bottom for a square
-    source), then downscale to `size` with nearest-neighbour. No stretching.
+    """opaque_full_frame: FLUX renders backdrops natively at the target
+    aspect (backdrop_render_size), so the whole frame is simply downscaled.
+    Only a mismatched source (e.g. a square SDXL frame) is centre-cropped to
+    the target aspect ratio. Downscale to `size` with nearest-neighbour.
     Returns (fully opaque RGBA image, crop meta dict) where the meta records
     the source crop box [x0, y0, x1, y1] and the source size."""
     size = (int(size[0]), int(size[1]))
@@ -820,7 +978,9 @@ def postprocess_backdrop(raw: Image.Image, size=(256, 144)):
     w, h = im.size
     target_ratio = size[0] / size[1]
     src_ratio = w / h
-    if src_ratio > target_ratio:
+    if abs(src_ratio - target_ratio) / target_ratio < 0.02:
+        box = (0, 0, w, h)
+    elif src_ratio > target_ratio:
         # too wide: crop equally from left and right
         cw = int(round(h * target_ratio))
         x0 = (w - cw) // 2
@@ -871,8 +1031,14 @@ def render_sprite_comfy(prompt, seed, output_path, raw_path=None,
     flux_prompt = (format_flux_prompt(prompt, opaque=tile)
                    if format_prompt else str(prompt))
     prefix = "spritecodex/" + output_path.stem
+    mode = str(render_mode).strip().lower() if tile else None
+    rw, rh = backdrop_render_size(size) if mode == RENDER_MODE_FRAME else (512, 512)
     wf = build_workflow(flux_prompt, int(seed), filename_prefix=prefix,
-                        workflow=workflow, comfy_dir=comfy_dir)
+                        width=rw, height=rh, workflow=workflow, comfy_dir=comfy_dir)
+    seamless = False
+    if mode == RENDER_MODE_TILE and tile_nodes_available(comfy_url):
+        make_seamless_workflow(wf, int(seed))
+        seamless = True
     t0 = time.time()
     pid = submit_workflow(wf, comfy_url)
     images = wait_for_images(pid, comfy_url, timeout=timeout, cancel_check=cancel_check)
@@ -918,4 +1084,5 @@ def render_sprite_comfy(prompt, seed, output_path, raw_path=None,
         "size": [int(size[0]), int(size[1])],
         "render_mode": str(render_mode).strip().lower() if tile else None,
         "crop": crop_meta,
+        "seamless": seamless,
     }

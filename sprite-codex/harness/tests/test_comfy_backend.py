@@ -363,6 +363,9 @@ class RunBase(unittest.TestCase):
             mock.patch.object(comfy_backend, "check_comfy_health",
                               lambda *a, **k: {"ok": True, "status": "up"}),
             mock.patch.object(comfy_backend, "free_comfy_vram", free),
+            mock.patch.object(comfy_backend, "stop_comfy",
+                              lambda *a, **k: events.append(("stop_comfy", None, time.time())) or [4242]),
+            mock.patch.object(comfy_backend, "ensure_tile_nodes", lambda *a, **k: False),
             mock.patch.object(comfy_backend, "render_sprite_comfy", render),
             mock.patch.object(comfy_backend, "load_workflow", lambda *a, **k: comfy_backend.WORKFLOW_TEMPLATE),
         ]

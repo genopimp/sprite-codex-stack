@@ -9,6 +9,7 @@ import re
 from prompts import LLAMA_URL, http_json_post
 
 UPSCALE = 4  # 64x64 -> 256x256, nearest neighbour only (crisp pixels)
+MAX_QA_SIDE = 512  # cap so a 256x144 backdrop is not sent at 1024x576
 
 SCORE_KEYS = ("accuracy", "render_quality", "anchor_ease", "style_cohesion")
 WEIGHTS = {"accuracy": 0.30, "render_quality": 0.25, "anchor_ease": 0.20,
@@ -37,12 +38,21 @@ def rubric_text(opaque: bool = False) -> str:
     coverage so missing transparency is never penalised for them."""
     if not opaque:
         return RUBRIC
-    return RUBRIC.replace(
+    text = RUBRIC.replace(
         "render_quality: silhouette clarity, pixel-art readability, cutout cleanliness, "
         "no split/garbled artifacts",
         "render_quality: pixel-art readability and even full-frame coverage "
         "(this asset is an intentionally opaque tile/backdrop with no cutout; "
         "the absence of transparency is NOT a flaw), no split/garbled artifacts")
+    text = text.replace(
+        "anchor_ease: ease of defining attachment/socket anchor points (clear limbs, "
+        "head, core, orientation)",
+        "anchor_ease: for a terrain tile shown as a 2x2 repeat, how seamlessly it "
+        "repeats (no visible seams, borders or grid lines); for a backdrop, how well "
+        "it works behind game UI")
+    return text.replace(
+        "You are shown a rendered sprite (nearest-neighbour upscaled on a checkerboard) ",
+        "You are shown a rendered terrain tile (repeated 2x2) or a backdrop ")
 
 
 def prepare_qa_image(snapped_path, upscale: int = UPSCALE):
@@ -51,6 +61,7 @@ def prepare_qa_image(snapped_path, upscale: int = UPSCALE):
     Returns a PIL RGB image."""
     from PIL import Image
     im = Image.open(snapped_path).convert("RGBA")
+    upscale = max(1, min(int(upscale), MAX_QA_SIDE // max(im.width, im.height, 1)))
     big = im.resize((im.width * upscale, im.height * upscale), Image.Resampling.NEAREST)
     cell = 8 * upscale
     board = Image.new("RGBA", big.size)
@@ -63,6 +74,24 @@ def prepare_qa_image(snapped_path, upscale: int = UPSCALE):
                     px[xx, yy] = shade
     board.alpha_composite(big)
     return board.convert("RGB")
+
+
+def tile_repeat_preview(img):
+    """2x2 repeat of a prepared tile image, so QA can see seams. Anything
+    that is not a PIL image is returned unchanged."""
+    from PIL import Image
+    if not isinstance(img, Image.Image):
+        return img
+    w, h = img.size
+    if max(w, h) * 2 > MAX_QA_SIDE:
+        f = MAX_QA_SIDE / (2 * max(w, h))
+        img = img.resize((max(1, int(w * f)), max(1, int(h * f))), Image.Resampling.NEAREST)
+        w, h = img.size
+    out = Image.new(img.mode, (w * 2, h * 2))
+    for y in (0, h):
+        for x in (0, w):
+            out.paste(img, (x, y))
+    return out
 
 
 def image_to_data_uri(img) -> str:
