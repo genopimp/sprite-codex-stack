@@ -10,7 +10,8 @@ Serves harness\\static\\index.html plus a small JSON API:
   GET  /api/runs           -> past + current runs (newest first)
   GET  /api/runs/<id>      -> run state, log tail, ranked results
   POST /api/start          -> {source, variants, size, rewrite?, ids?,
-                               llm_target?: "local"|"monolith", llm_url?}
+                               notify?, llm_target?: "local"|"monolith",
+                               llm_url?}
   POST /api/cancel         -> cancel the active run
   POST /api/upload         -> multipart file OR raw body + X-Filename
   GET  /api/sources        -> quick-picks + repo source files + uploads
@@ -823,6 +824,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 rewrite = bool(body.get("rewrite"))
             else:
                 rewrite = self._rewrite_default_for(selected)
+            # SH5: optional completion notice; default off, stored in run state.
+            notify_on = bool(body.get("notify"))
             llm_target = body.get("llm_target", runner.DEFAULT_LLM_TARGET)
             llm_url = body.get("llm_url")
             try:
@@ -838,7 +841,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                                        size=size, rewrite=rewrite,
                                        llm_target=llm_target, llm_url=llm_url,
                                        generator=generator,
-                                       entry_ids=ids or None)
+                                       entry_ids=ids or None,
+                                       notify=notify_on)
             except RuntimeError as exc:
                 return self._send_error_json(409, str(exc))
             except Exception as exc:  # noqa: BLE001
@@ -846,6 +850,7 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             self._send_json({"ok": True, "run_id": run_id,
                              "source": str(source), "variants": variants,
                              "size": list(size), "rewrite": rewrite,
+                             "notify": notify_on,
                              "entry_ids": ids or None,
                              "entry_count": len(selected) if ids else None,
                              "llm_target": llm_target, "llm_url": llm_url,

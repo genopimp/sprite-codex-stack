@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 import clip_trim
 import manifest_builder
+import notify
 import parser as desc_parser
 import prompts
 import qa
@@ -413,6 +414,7 @@ class RunManager:
         self._tile_meta = {}        # f"{cat}/{iid}_v{k}" -> {render_mode, crop}
         self._qa_lock = threading.RLock()   # guards results list + QA counters
         self._parallel = None       # parallel remote-QA session (or None)
+        self._notify_sent = False   # SH5: completion notice already sent?
         self.state = {"run_id": None, "stage": "idle", "log": []}
         self._log = deque(maxlen=400)
         self.recover_interrupted_runs()
@@ -460,6 +462,8 @@ class RunManager:
                 self.state["finished_at"] = time.time()
         self.log(f"stage -> {stage}")
         self._persist_state()
+        if stage in ("done", "failed", "cancelled"):
+            self._maybe_notify(stage)
 
     def snapshot(self) -> dict:
         with self.lock:
@@ -556,9 +560,10 @@ class RunManager:
     def start(self, source: str, variants: int = 2, size=(64, 64),
               rewrite: bool = True, llm_target: str = DEFAULT_LLM_TARGET,
               llm_url: str | None = None, generator: str | None = None,
-              entry_ids: list | None = None) -> str:
+              entry_ids: list | None = None, notify: bool = False) -> str:
         """Start a run. entry_ids: optional subset of entry ids to run
-        (empty/None means all entries); order follows the source file."""
+        (empty/None means all entries); order follows the source file.
+        notify: send one completion notice when the run ends (SH5)."""
         llm_target, llm_url = resolve_llm(llm_target, llm_url)
         generator = comfy_backend.normalize_generator(generator)
         entry_ids = [str(x) for x in entry_ids if str(x).strip()] if entry_ids else None
@@ -568,6 +573,7 @@ class RunManager:
             self.cancel_requested = False
             self.stopped_llama = False
             self._parallel = None
+            self._notify_sent = False
             rid = self._new_run_id()
             run_dir = self.runs_dir / rid
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -581,6 +587,7 @@ class RunManager:
                 "size": [int(size[0]), int(size[1])],
                 "rewrite": bool(rewrite),
                 "entry_ids": entry_ids,
+                "notify": bool(notify),
                 "llm_target": llm_target,
                 "llm_url": llm_url,
                 "generator": generator,
@@ -663,6 +670,7 @@ class RunManager:
             self.cancel_requested = False
             self.stopped_llama = False
             self._parallel = None
+            self._notify_sent = False
             rid = self._new_run_id()
             run_dir = self.runs_dir / rid
             run_dir.mkdir(parents=True, exist_ok=True)
@@ -689,6 +697,7 @@ class RunManager:
                 "variants": int(variants),
                 "size": [int(size[0]), int(size[1])],
                 "rewrite": True,
+                "notify": False,
                 "llm_target": llm_target,
                 "llm_url": llm_url,
                 "generator": generator,
@@ -785,6 +794,7 @@ class RunManager:
                 self.state["error"] = self.state.get("render_error") or "baker failed; see log"
                 self.log("run FAILED during rendering")
                 self._persist_state()
+                self._maybe_notify("failed")
                 return
             if par is not None:
                 self._qa_catchup_stage(run_dir, entries, par)
@@ -815,6 +825,7 @@ class RunManager:
             except Exception:  # noqa: BLE001
                 pass
             self._persist_state()
+            self._maybe_notify("failed")
 
     def _finish_refinement_loop(self) -> None:
         """Refinement run finished: backfill pool, then move the looped
@@ -836,6 +847,7 @@ class RunManager:
         self.log("run cancelled (llama-server restored)" if not llama_pids()
                  else "run cancelled")
         self._persist_state()
+        self._maybe_notify("cancelled")
     def _mark_terminal(self) -> None:
         """failed/cancelled: clear the active sprite and freeze elapsed."""
         self.state["current_item"] = None
@@ -843,6 +855,22 @@ class RunManager:
         self._clear_active_pips("queued")
         if not self.state.get("finished_at"):
             self.state["finished_at"] = time.time()
+
+    def _maybe_notify(self, stage: str | None = None) -> None:
+        """SH5: send at most one completion notice for the current run when
+        it was started with notify set. Never fails the run; notification
+        errors are logged generically (no URL, topic or secret)."""
+        if self._notify_sent or not self.state.get("notify"):
+            return
+        stage = stage or self.state.get("stage")
+        if stage not in ("done", "failed", "cancelled"):
+            return
+        self._notify_sent = True
+        try:
+            notify.send_run_end(self.state, stage=stage, log=self.log)
+        except Exception as exc:  # noqa: BLE001 - defensive; send_run_end never raises
+            print(f"[warn] completion notification failed: {type(exc).__name__}",
+                  file=sys.stderr, flush=True)
 
     def _remote_llm(self) -> bool:
         return is_remote_llm(self.state.get("llm_target", DEFAULT_LLM_TARGET),
@@ -908,6 +936,15 @@ class RunManager:
             try:
                 write_json_atomic(sp, state)
                 recovered.append(d.name)
+                if state.get("notify"):
+                    # SH5: an interrupted run that asked to be notified gets
+                    # its (single) completion notice now. Never fails startup.
+                    try:
+                        notify.send_run_end(
+                            state, stage="failed",
+                            log=(lambda m: print(f"[harness] {m}", flush=True)))
+                    except Exception:  # noqa: BLE001
+                        pass
             except OSError as exc:
                 print(f"[warn] could not mark interrupted run {d.name}: {exc}",
                       file=sys.stderr, flush=True)

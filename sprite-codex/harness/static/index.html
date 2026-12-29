@@ -392,6 +392,8 @@
         Rewrite prompts with Qwen</label>
       <div id="rewritehint" style="font-size:12px;opacity:.7;margin-top:4px">
         Rewrite defaults to on. Choose a source file to auto-detect pre-optimized prompts.</div>
+      <label class="pill" style="margin-top:6px"><input type="checkbox" id="notifydone">
+        Notify me when done</label>
       <div id="entrypick" hidden style="margin-top:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <label style="margin:0">Entries &mdash; <span id="entrypickcount">0</span> checked</label>
@@ -1465,6 +1467,7 @@ $("btnstart").addEventListener("click", async () => {
       variants: parseInt($("variants").value, 10) || 2,
       size: $("size").value.trim() || "64x64",
       rewrite: $("rewriteprompts").checked,
+      notify: $("notifydone").checked,
       llm_target: selectedLlmTarget(),
       generator: selectedGenerator(),
     };
