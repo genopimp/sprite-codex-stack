@@ -45,14 +45,20 @@ def build_manifest(entries: list, size=DEFAULT_SIZE, variants: int = DEFAULT_VAR
         if cat not in VALID_CATEGORIES:
             cat = "item"
         w, h = e.get("size") or size
-        items.append({
+        item = {
             "id": e["id"],
             "category": cat,
             "slot": e.get("slot") or cat,
             "size": [int(w), int(h)],
             "desc": _desc_for(e, generator),
             "name": e.get("name", e["id"]),
-        })
+        }
+        # Per-entry tile/backdrop metadata (SH3): carried through to the
+        # manifest and results so post-processing / QA can branch per entry.
+        for key in ("render_mode", "asset_kind", "batch_group"):
+            if e.get(key) is not None:
+                item[key] = e[key]
+        items.append(item)
     return {
         "style": style,
         "negative_prompt": negative_prompt,

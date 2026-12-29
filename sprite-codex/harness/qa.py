@@ -31,6 +31,20 @@ RUBRIC = (
 )
 
 
+def rubric_text(opaque: bool = False) -> str:
+    """QA rubric for an asset. Tile/backdrop entries are intentionally fully
+    opaque frames: the cutout-cleanliness demand is replaced by full-frame
+    coverage so missing transparency is never penalised for them."""
+    if not opaque:
+        return RUBRIC
+    return RUBRIC.replace(
+        "render_quality: silhouette clarity, pixel-art readability, cutout cleanliness, "
+        "no split/garbled artifacts",
+        "render_quality: pixel-art readability and even full-frame coverage "
+        "(this asset is an intentionally opaque tile/backdrop with no cutout; "
+        "the absence of transparency is NOT a flaw), no split/garbled artifacts")
+
+
 def prepare_qa_image(snapped_path, upscale: int = UPSCALE):
     """Upscale crisp (nearest) and composite onto a neutral checkerboard so
     the vision encoder sees pixel structure without blurry interpolation.
@@ -60,15 +74,16 @@ def image_to_data_uri(img) -> str:
 
 
 def ask_qwen_score(description: str, data_uri: str, timeout: float = 180.0,
-                   base_url: str | None = None) -> dict:
+                   base_url: str | None = None, opaque: bool = False) -> dict:
     """Call Qwen chat completions (local by default, or base_url e.g.
     Monolith) with the image + rubric. Returns the raw assistant text;
-    raises on transport failure (caller records error)."""
+    raises on transport failure (caller records error). `opaque` selects the
+    tile/backdrop rubric that does not penalise missing transparency."""
     resp = http_json_post(
         (base_url or LLAMA_URL).rstrip("/") + "/v1/chat/completions",
         {
             "messages": [
-                {"role": "system", "content": RUBRIC},
+                {"role": "system", "content": rubric_text(opaque)},
                 {"role": "user", "content": [
                     {"type": "text", "text": f"Sprite description: {description}"},
                     {"type": "image_url", "image_url": {"url": data_uri}},

@@ -125,6 +125,22 @@ WORKFLOW_TEMPLATE = {
 
 TRIGGER_PREFIX = "pixel art sprite"
 TRIGGER_SUFFIX = "game asset, transparent background"
+# Tile/backdrop assets are fully opaque frames, not cutout sprites: the
+# wrapper drops the "sprite" framing and the transparent-background demand.
+TRIGGER_PREFIX_OPAQUE = "pixel art"
+TRIGGER_SUFFIX_OPAQUE = "game asset"
+
+# Per-entry render modes (SH3). Entries without render_mode, or with
+# "transparent_cutout", keep the classic cutout path byte-for-byte.
+RENDER_MODE_TILE = "opaque_full_bleed_tile"
+RENDER_MODE_FRAME = "opaque_full_frame"
+RENDER_MODE_CUTOUT = "transparent_cutout"
+TILE_RENDER_MODES = (RENDER_MODE_TILE, RENDER_MODE_FRAME)
+
+
+def is_tile_render_mode(render_mode) -> bool:
+    """True for opaque_full_bleed_tile / opaque_full_frame entries."""
+    return str(render_mode or "").strip().lower() in TILE_RENDER_MODES
 
 
 # ---------------------------------------------------------------- HTTP helpers
@@ -311,9 +327,13 @@ _SDXL_TAG_RES = [re.compile(p, re.I) for p in (
 )]
 
 
-def format_flux_prompt(sdxl_prompt) -> str:
+def format_flux_prompt(sdxl_prompt, opaque: bool = False) -> str:
     """Wrap a harness/SDXL prompt in the Limbicnation trigger words:
-    "pixel art sprite, <cleaned prompt>, game asset, transparent background"."""
+    "pixel art sprite, <cleaned prompt>, game asset, transparent background".
+
+    For tile/backdrop entries (opaque=True) the wrapper drops the "sprite"
+    framing and the transparent-background demand:
+    "pixel art, <cleaned prompt>, game asset"."""
     text = str(sdxl_prompt or "").replace("\n", " ")
     parts = [p.strip(" .;") for p in text.split(",")]
     kept = []
@@ -329,6 +349,8 @@ def format_flux_prompt(sdxl_prompt) -> str:
     core = ", ".join(kept).strip(" ,")
     if not core:
         core = "a single game sprite"
+    if opaque:
+        return f"{TRIGGER_PREFIX_OPAQUE}, {core}, {TRIGGER_SUFFIX_OPAQUE}"
     return f"{TRIGGER_PREFIX}, {core}, {TRIGGER_SUFFIX}"
 
 
@@ -778,6 +800,45 @@ def postprocess_sprite(raw: Image.Image, size=(64, 64), tol: float = 42.0):
     return cut, snapped, to_banded_gray(snapped)
 
 
+def postprocess_tile(raw: Image.Image, size=(64, 64)):
+    """opaque_full_bleed_tile: keep the whole raw frame, no background
+    removal, no crop, no padding. Downscale the full square to `size` with
+    nearest-neighbour and return a fully opaque RGBA image."""
+    size = (int(size[0]), int(size[1]))
+    small = raw.convert("RGB").resize(size, Image.Resampling.NEAREST)
+    return small.convert("RGBA")
+
+
+def postprocess_backdrop(raw: Image.Image, size=(256, 144)):
+    """opaque_full_frame: the render is square; centre-crop it to the target
+    aspect ratio (equal strips removed from top and bottom for a square
+    source), then downscale to `size` with nearest-neighbour. No stretching.
+    Returns (fully opaque RGBA image, crop meta dict) where the meta records
+    the source crop box [x0, y0, x1, y1] and the source size."""
+    size = (int(size[0]), int(size[1]))
+    im = raw.convert("RGB")
+    w, h = im.size
+    target_ratio = size[0] / size[1]
+    src_ratio = w / h
+    if src_ratio > target_ratio:
+        # too wide: crop equally from left and right
+        cw = int(round(h * target_ratio))
+        x0 = (w - cw) // 2
+        box = (x0, 0, x0 + cw, h)
+    elif src_ratio < target_ratio:
+        # too tall (a square source is): remove equal strips top and bottom
+        ch = int(round(w / target_ratio))
+        y0 = (h - ch) // 2
+        box = (0, y0, w, y0 + ch)
+    else:
+        box = (0, 0, w, h)
+    cropped = im.crop(box)
+    small = cropped.resize(size, Image.Resampling.NEAREST)
+    meta = {"box": [int(box[0]), int(box[1]), int(box[2]), int(box[3])],
+            "source": [int(w), int(h)], "mode": RENDER_MODE_FRAME}
+    return small.convert("RGBA"), meta
+
+
 def _sibling(output_path: Path, kind: str) -> Path | None:
     """.../snapped/<cat>/<file>.png -> .../<kind>/<cat>/<file>.png"""
     parts = list(output_path.parts)
@@ -792,14 +853,23 @@ def render_sprite_comfy(prompt, seed, output_path, raw_path=None,
                        comfy_url: str = DEFAULT_COMFY_URL, size=(64, 64),
                        timeout: float | None = None, comfy_dir: str = DEFAULT_COMFY_DIR,
                        workflow: dict | None = None, cancel_check=None,
-                       format_prompt: bool = True, tol: float = 42.0) -> dict:
+                       format_prompt: bool = True, tol: float = 42.0,
+                       render_mode: str | None = None) -> dict:
     """Render one sprite with FLUX.2 klein 4B via ComfyUI and write the
     bake_art-style outputs. `output_path` is the snapped PNG
     (.../snapped/<category>/<id>_v<k>.png); cutout/ and banded/ siblings are
     written next to it, and the raw 512x512 PNG goes to raw_path (or the
-    raw/ sibling). Returns metadata dict."""
+    raw/ sibling). Returns metadata dict.
+
+    render_mode: per-entry render mode (SH3). For opaque_full_bleed_tile /
+    opaque_full_frame entries the raw frame is kept as-is, the prompt wrapper
+    drops the transparent-background demand, and the snapped output is a
+    fully opaque image (tile downscale or centre-cropped backdrop) - no
+    background removal, no crop_and_fit, no snap, no cutout/banded siblings."""
     output_path = Path(output_path)
-    flux_prompt = format_flux_prompt(prompt) if format_prompt else str(prompt)
+    tile = is_tile_render_mode(render_mode)
+    flux_prompt = (format_flux_prompt(prompt, opaque=tile)
+                   if format_prompt else str(prompt))
     prefix = "spritecodex/" + output_path.stem
     wf = build_workflow(flux_prompt, int(seed), filename_prefix=prefix,
                         workflow=workflow, comfy_dir=comfy_dir)
@@ -817,17 +887,25 @@ def render_sprite_comfy(prompt, seed, output_path, raw_path=None,
         raw_path = Path(raw_path)
         raw_path.parent.mkdir(parents=True, exist_ok=True)
         raw.save(raw_path)
-    cut, snapped, banded = postprocess_sprite(raw, size=size, tol=tol)
-    cut_path = _sibling(output_path, "cutout")
-    band_path = _sibling(output_path, "banded")
-    if cut_path is not None:
-        cut_path.parent.mkdir(parents=True, exist_ok=True)
-        cut.save(cut_path)
+    crop_meta = None
+    if tile:
+        if str(render_mode).strip().lower() == RENDER_MODE_TILE:
+            snapped = postprocess_tile(raw, size=size)
+        else:
+            snapped, crop_meta = postprocess_backdrop(raw, size=size)
+    else:
+        cut, snapped, banded = postprocess_sprite(raw, size=size, tol=tol)
+    if not tile:
+        cut_path = _sibling(output_path, "cutout")
+        band_path = _sibling(output_path, "banded")
+        if cut_path is not None:
+            cut_path.parent.mkdir(parents=True, exist_ok=True)
+            cut.save(cut_path)
+        if band_path is not None:
+            band_path.parent.mkdir(parents=True, exist_ok=True)
+            banded.save(band_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     snapped.save(output_path)
-    if band_path is not None:
-        band_path.parent.mkdir(parents=True, exist_ok=True)
-        banded.save(band_path)
     opaque = int((np.asarray(snapped)[:, :, 3] > 0).sum())
     return {
         "prompt_id": pid,
@@ -838,4 +916,6 @@ def render_sprite_comfy(prompt, seed, output_path, raw_path=None,
         "opaque_pixels": opaque,
         "seconds": round(time.time() - t0, 2),
         "size": [int(size[0]), int(size[1])],
+        "render_mode": str(render_mode).strip().lower() if tile else None,
+        "crop": crop_meta,
     }

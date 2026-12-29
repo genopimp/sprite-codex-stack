@@ -146,6 +146,34 @@ at overall >= 6.0 (or the model's own `pass_flag` when present), plus a
 stripped, values clamped to 1-10); a failed QA call is recorded per sprite
 without aborting the run.
 
+## Tile & backdrop mode (per-entry render_mode)
+
+Entries may carry a `render_mode` (plus `asset_kind` / `batch_group` /
+`size`); these fields flow through `entries.json` into the manifest and
+into each result record so post-processing can branch per entry:
+
+- `transparent_cutout` (or no `render_mode`): the classic path, unchanged -
+  background removal, tight crop + transparent pad, grid snap.
+- `opaque_full_bleed_tile` (64x64): the full raw frame is kept - no
+  background removal, no crop, no transparent padding - and downscaled
+  whole-square with nearest-neighbour to the entry size. Fully opaque.
+- `opaque_full_frame` (256x144): the square render is centre-cropped to
+  16:9 (equal strips removed from top and bottom), then downscaled with
+  nearest-neighbour - never stretched. The crop box is recorded in the
+  result metadata (`crop`).
+
+The FLUX.2 prompt wrapper drops the `sprite` framing and the `transparent
+background` demand for these entries (`pixel art, <prompt>, game asset`);
+normal sprites keep the exact previous wrapper. For SDXL, `bake_art.py`
+still cuts out and snaps everything (it is never edited); the harness
+re-derives the tile/backdrop outputs from the raw frames bake_art.py saved
+(`output/raw/<cat>/<id>_v<k>.png`) after the baker finishes. QA composites
+tile/backdrop results as opaque and scores them with a rubric variant that
+does not penalise the absence of transparency.
+
+Note: truly seamless tiling would need new ComfyUI nodes/models (tiling
+samplers or offset tricks); that is out of scope here.
+
 ## Refinement loop, pool curation & lineage
 
 Every scored sprite (run_id + variant) is recorded in harness/runs/pool.json

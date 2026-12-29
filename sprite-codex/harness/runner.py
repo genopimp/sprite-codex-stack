@@ -410,6 +410,7 @@ class RunManager:
         self.cancel_requested = False
         self.stopped_llama = False  # did WE stop llama-server?
         self._scores = []           # overall scores of QA-rated sprites this run
+        self._tile_meta = {}        # f"{cat}/{iid}_v{k}" -> {render_mode, crop}
         self._qa_lock = threading.RLock()   # guards results list + QA counters
         self._parallel = None       # parallel remote-QA session (or None)
         self.state = {"run_id": None, "stage": "idle", "log": []}
@@ -603,6 +604,7 @@ class RunManager:
                 "mode": "batch",
             }
             self._scores = []
+            self._tile_meta = {}
             self._refine_entries = None
             self.log(f"run {rid} started from {source}")
             self.log(f"Generator: {comfy_backend.GENERATOR_LABELS.get(generator, generator)}")
@@ -708,6 +710,7 @@ class RunManager:
                 "parallel_qa": False,
             }
             self._scores = []
+            self._tile_meta = {}
             self.log(f"refinement loop {rid} started for {len(entries)} sprite instance(s): "
                      + ", ".join(
                          f"{e.get('parent_short_id') or e['parent_instance_id']} "
@@ -1181,7 +1184,60 @@ class RunManager:
         self._clear_active_pips("queued")
         self.state["current_item"] = None
         self.log(f"baker finished (exit {rc})")
+        if rc == 0:
+            self._retile_sdxl_outputs(run_dir, entries)
         return True
+
+    def _retile_sdxl_outputs(self, run_dir: Path, entries: list) -> None:
+        """SH3: bake_art.py always cuts out and snaps (and is never edited).
+        For tile/backdrop entries, re-derive the outputs inside this clone
+        from the raw frames bake_art.py saved (output/raw/<cat>/<id>_v<k>.png):
+        fully opaque, no background removal, no crop, no transparent padding.
+        Snapshots, cutouts and banded siblings of tile entries are overwritten
+        so no transparent version survives. Non-tile entries are untouched."""
+        out_dir = run_dir / "output"
+        variants = int(self.state.get("variants") or 1)
+        n = 0
+        for e in entries:
+            mode = e.get("render_mode")
+            if not comfy_backend.is_tile_render_mode(mode):
+                continue
+            cat, iid = e["category"], e["id"]
+            size = tuple(e.get("size") or self.state.get("size") or (64, 64))
+            for k in range(variants):
+                key = f"{cat}/{iid}_v{k}"
+                raw_path = out_dir / "raw" / cat / f"{iid}_v{k}.png"
+                snapped = out_dir / "snapped" / cat / f"{iid}_v{k}.png"
+                if not raw_path.is_file():
+                    self.log(f"tile re-derive skipped for {key}: raw frame missing")
+                    continue
+                try:
+                    from PIL import Image
+                    img = Image.open(raw_path)
+                    img.load()
+                    if str(mode).strip().lower() == comfy_backend.RENDER_MODE_TILE:
+                        out_img, crop = comfy_backend.postprocess_tile(img, size=size), None
+                    else:
+                        out_img, crop = comfy_backend.postprocess_backdrop(img, size=size)
+                    snapped.parent.mkdir(parents=True, exist_ok=True)
+                    out_img.save(snapped)
+                    # keep the bake layout consistent: the cutout sibling is
+                    # the opaque frame itself, banded is derived from it.
+                    cut_path = out_dir / "cutout" / cat / f"{iid}_v{k}.png"
+                    cut_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_img.save(cut_path)
+                    band_path = out_dir / "banded" / cat / f"{iid}_v{k}.png"
+                    band_path.parent.mkdir(parents=True, exist_ok=True)
+                    comfy_backend.to_banded_gray(out_img).save(band_path)
+                    self._tile_meta[key] = {"render_mode": str(mode).strip().lower(),
+                                            "crop": crop}
+                    n += 1
+                    self.log(f"  tile re-derive: {key} -> opaque {size[0]}x{size[1]}"
+                             + (f" (crop {crop['box']} of {crop['source']})" if crop else ""))
+                except Exception as exc:  # noqa: BLE001 - never fail a bake over QA-side post
+                    self.log(f"WARNING: tile re-derive failed for {key}: {exc}")
+        if n:
+            self.log(f"tile/backdrop mode: re-derived {n} opaque output(s) from raw frames")
 
     def _on_rendered(self, iid: str, k: int, order: list) -> None:
         """Baker logs [n/N] after a sprite is written: mark it rendered and
@@ -1275,6 +1331,7 @@ class RunManager:
                 meta = comfy_backend.render_sprite_comfy(
                     prompt, seed, snapped, raw_path=raw, size=size,
                     workflow=workflow,
+                    render_mode=e.get("render_mode"),
                     cancel_check=lambda: self.cancel_requested)
             except Exception as exc:  # noqa: BLE001 - per-sprite isolation
                 if self.cancel_requested:
@@ -1302,6 +1359,12 @@ class RunManager:
                 "prompt": meta.get("prompt"), "generator": comfy_backend.GENERATOR_COMFY,
                 "opaque_pixels": meta.get("opaque_pixels"),
             }
+            if meta.get("render_mode"):
+                index[f"{cat}/{iid}_v{k}"]["render_mode"] = meta["render_mode"]
+                self._tile_meta[f"{cat}/{iid}_v{k}"] = {
+                    "render_mode": meta["render_mode"], "crop": meta.get("crop")}
+            if meta.get("crop"):
+                index[f"{cat}/{iid}_v{k}"]["crop"] = meta["crop"]
             try:
                 out_dir.mkdir(parents=True, exist_ok=True)
                 write_json_atomic(index_path, index)
@@ -1415,6 +1478,16 @@ class RunManager:
             "scores": None, "error": None,
             "generator": self._generator(),
         }
+        # Per-entry tile/backdrop metadata (SH3) on the result record.
+        for key in ("render_mode", "asset_kind", "batch_group"):
+            if e.get(key) is not None:
+                rec[key] = e[key]
+        tm = self._tile_meta.get(f"{cat}/{iid}_v{k}")
+        if tm:
+            if tm.get("crop"):
+                rec["crop"] = tm["crop"]
+            if rec.get("render_mode") is None and tm.get("render_mode"):
+                rec["render_mode"] = tm["render_mode"]
         if e.get("generation") is not None:
             rec["generation"] = e.get("generation")
             rec["parent_gen"] = e.get("parent_gen")
@@ -1434,8 +1507,13 @@ class RunManager:
             try:
                 img = qa.prepare_qa_image(snapped)
                 uri = qa.image_to_data_uri(img)
+                # Tile/backdrop entries are intentionally opaque: score them
+                # with the rubric that does not penalise missing transparency.
+                kwargs = {}
+                if comfy_backend.is_tile_render_mode(e.get("render_mode")):
+                    kwargs["opaque"] = True
                 text = qa.ask_qwen_score(rec["description"], uri,
-                                         base_url=self._llm_url())
+                                         base_url=self._llm_url(), **kwargs)
                 rec["scores"] = qa.parse_scores(text)
             except Exception as exc:  # noqa: BLE001 - per-sprite isolation
                 rec["error"] = f"QA failed: {exc}"
