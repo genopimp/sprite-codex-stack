@@ -377,6 +377,10 @@
           <input type="text" id="size" value="64x64">
         </div>
       </div>
+      <label class="pill" style="margin-top:10px"><input type="checkbox" id="rewriteprompts" checked>
+        Rewrite prompts with Qwen</label>
+      <div id="rewritehint" style="font-size:12px;opacity:.7;margin-top:4px">
+        Rewrite defaults to on. Choose a source file to auto-detect pre-optimized prompts.</div>
       <label>LLM for prompt prep &amp; visual QA</label>
       <div class="llmopts" id="llmopts">
         <label class="pill"><input type="radio" name="llmtarget" value="local" checked>
@@ -1337,6 +1341,30 @@ document.querySelectorAll('input[name="llmtarget"]').forEach(r => {
 $("btnllmcheck").addEventListener("click", () => checkLlmHealth());
 
 // ---------------------------------------------------------------- actions
+// Inspect a chosen source file so the rewrite checkbox can default
+// itself: off when every entry already has an optimized prompt, on otherwise.
+async function inspectSource(path) {
+  const hint = $("rewritehint");
+  const cb = $("rewriteprompts");
+  if (!path) return;
+  try {
+    const data = await api("/api/inspect?source=" + encodeURIComponent(path));
+    const n = data.entry_count;
+    const plural = n === 1 ? "entry" : "entries";
+    if (data.all_preoptimized) {
+      cb.checked = false;
+      hint.textContent = n + " " + plural + " already have optimized prompts \u2014 rewrite off by default.";
+    } else {
+      cb.checked = true;
+      hint.textContent = data.preoptimized_count + " of " + n + " " + plural +
+        " pre-optimized \u2014 rewrite on by default.";
+    }
+  } catch (e) {
+    hint.textContent = "Could not inspect this source yet; rewrite defaults to on.";
+  }
+}
+$("filepath").addEventListener("change", () => inspectSource($("filepath").value.trim()));
+
 async function doUpload() {
   const f = $("fileupload").files[0];
   if (!f) return null;
@@ -1345,6 +1373,7 @@ async function doUpload() {
   const data = await api("/api/upload", { method: "POST", body: fd });
   $("filepath").value = data.filename; // uploaded name resolves in uploads/
   toast("Uploaded " + data.filename + " (" + data.size + " bytes)");
+  inspectSource(data.filename);
   return data;
 }
 $("btnstart").addEventListener("click", async () => {
@@ -1356,6 +1385,7 @@ $("btnstart").addEventListener("click", async () => {
       source: source,
       variants: parseInt($("variants").value, 10) || 2,
       size: $("size").value.trim() || "64x64",
+      rewrite: $("rewriteprompts").checked,
       llm_target: selectedLlmTarget(),
       generator: selectedGenerator(),
     };
@@ -1364,7 +1394,8 @@ $("btnstart").addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    toast("Run " + data.run_id + " started.");
+    toast("Run " + data.run_id + " started" +
+      (data.rewrite ? " (Qwen rewrite on)" : " (using pre-optimized prompts)") + ".");
     state.results = [];
     renderCards();
     await refreshRuns();
@@ -1386,6 +1417,7 @@ document.querySelectorAll(".quickpick").forEach(btn => {
       const data = await api("/api/sources");
       const hit = (data.sources || []).find(s => s.name === name);
       $("filepath").value = hit ? hit.path : name;
+      inspectSource(hit ? hit.path : name);
     } catch (e) { $("filepath").value = name; }
   });
 });

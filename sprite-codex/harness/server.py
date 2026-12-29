@@ -14,6 +14,9 @@ Serves harness\\static\\index.html plus a small JSON API:
   POST /api/cancel         -> cancel the active run
   POST /api/upload         -> multipart file OR raw body + X-Filename
   GET  /api/sources        -> quick-picks + repo source files + uploads
+  GET  /api/inspect?source= -> entry counts, prompt_preoptimized count,
+                               render_mode counts and the rewrite default
+                               for a source file
   GET  /media/<run>/<path> -> safe sprite PNGs from runs/<run>/output/...
   GET  /api/pool?filter=   -> per-instance pool (active|loop|final|dropped|all)
   GET  /api/lineage/<base_id> -> whole family of instances grouped by generation
@@ -44,6 +47,7 @@ import runner  # noqa: E402
 import lineage  # noqa: E402
 import comfy_backend  # noqa: E402
 import concepts  # noqa: E402
+import parser  # noqa: E402
 import prompts  # noqa: E402
 
 HOST = os.environ.get("HARNESS_HOST", "127.0.0.1")
@@ -211,6 +215,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_run(parsed.path[len("/api/runs/"):])
                 if path == "/api/sources":
                     return self._api_sources()
+                if path == "/api/inspect":
+                    return self._api_inspect(parse_qs(parsed.query))
                 if path == "/api/pool":
                     return self._api_pool()
                 if path.startswith("/api/lineage/"):
@@ -430,6 +436,42 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                                         "kind": "upload", "quick_pick": False,
                                         "size": p.stat().st_size})
             self._send_json({"sources": sources})
+
+        # -- source inspection -------------------------------------------
+        @staticmethod
+        def _rewrite_default_for(entries):
+            """Same rule as concepts/render: rewrite off when every entry
+            already has a pre-optimized prompt, on otherwise. Empty or
+            unparseable sources keep the old default (on)."""
+            if not entries:
+                return True
+            return not all(e.get("prompt_preoptimized") for e in entries)
+
+        def _api_inspect(self, query: dict):
+            source = self._resolve_source((query.get("source") or [""])[0])
+            if source is None:
+                return self._send_error_json(
+                    400, "source file not found (pass an absolute path or an uploaded file name)")
+            try:
+                entries = parser.load_and_normalize(source)
+            except Exception as exc:  # noqa: BLE001 - bad file, not a server error
+                return self._send_error_json(400, f"could not parse source: {exc}")
+            total = len(entries)
+            preoptimized = sum(1 for e in entries if e.get("prompt_preoptimized"))
+            mode_counts = {}
+            for e in entries:
+                mode = e.get("render_mode")
+                if mode:
+                    mode_counts[str(mode)] = mode_counts.get(str(mode), 0) + 1
+            all_pre = total > 0 and preoptimized == total
+            self._send_json({
+                "source": str(source),
+                "entry_count": total,
+                "preoptimized_count": preoptimized,
+                "all_preoptimized": all_pre,
+                "default_rewrite": self._rewrite_default_for(entries),
+                "render_mode_counts": mode_counts,
+            })
 
         def _api_media(self, rel: str):
             rel = unquote(rel)
@@ -743,7 +785,17 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     400, "source file not found (pass an absolute path or an uploaded file name)")
             variants = _parse_variants(body.get("variants"), 2)
             size = _parse_size(body.get("size"), (64, 64))
-            rewrite = bool(body.get("rewrite", True))
+            # Explicit rewrite wins; when omitted, default like concepts/render:
+            # off only when every entry in the source already has an
+            # optimized prompt.
+            if body.get("rewrite") is not None:
+                rewrite = bool(body.get("rewrite"))
+            else:
+                try:
+                    entries = parser.load_and_normalize(source)
+                except Exception:  # noqa: BLE001 - unparseable: keep old default
+                    entries = []
+                rewrite = self._rewrite_default_for(entries)
             llm_target = body.get("llm_target", runner.DEFAULT_LLM_TARGET)
             llm_url = body.get("llm_url")
             try:
