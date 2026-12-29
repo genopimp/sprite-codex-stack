@@ -352,6 +352,9 @@
   .previewbox.tile3x3 .inset1x { display: none; }
   .previewbox.tile3x3 .tilewrap { display: block; }
   .previewbox .tiletoggle { position: absolute; left: 6px; top: 6px; z-index: 2; }
+  /* 256x144 backdrops: keep the 16:9 shape in the 3x3 view instead of
+     squashing each repeat into a square cell. */
+  .previewbox.tileframe .tilewrap { aspect-ratio: 16 / 9; }
 </style>
 </head>
 <body>
@@ -1209,6 +1212,7 @@ function cardHtml(rec, rank, inst) {
   const iid = instanceIdOf(inst || rec);
   const base = baseOf(rec, inst);
   const tile = isTileRec(rec, inst);
+  const frame = String((rec && rec.render_mode) || (inst && inst.render_mode) || "").toLowerCase() === "opaque_full_frame";
   let h = '<div class="top"><span class="rank">' + (rank ? "#" + rank : esc(rec.run_id || "")) + '</span>' +
     '<span class="overall">' + (s && typeof s.overall === "number" ? s.overall.toFixed(1) : "\u2014") + "</span></div>" +
     '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || base) + "</div>" +
@@ -1216,7 +1220,7 @@ function cardHtml(rec, rank, inst) {
     (s ? ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' + (s.pass_flag ? "PASS" : "FAIL") + "</span>" : "") +
     (rec.run_id ? " &middot; " + esc(rec.run_id) : "") + "</div>" +
     badgesHtml(inst, rec) +
-    (imgSrc ? '<div class="previewbox' + (tile ? " tilemode" + (state.tile3x3[iid] ? " tile3x3" : "") : "") + '"' +
+    (imgSrc ? '<div class="previewbox' + (tile ? " tilemode" + (frame ? " tileframe" : "") + (state.tile3x3[iid] ? " tile3x3" : "") : "") + '"' +
       (tile ? ' data-iid="' + esc(iid) + '"' : "") + '>' +
       '<img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(shortOf(rec, inst) || base) + '">' +
       (tile ? '<div class="tilewrap" style="background-image:url(\'' + esc(imgSrc) + '\')" title="3&times;3 seam preview"></div>' +

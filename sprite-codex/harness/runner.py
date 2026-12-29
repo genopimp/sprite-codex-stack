@@ -1626,7 +1626,16 @@ class RunManager:
     def _parallel_on_rendered(self, par: dict, cat: str, iid: str, k: int) -> None:
         """bake_art.py prints [n/N] cat/id_vk only after the snapped (and
         banded) PNG is saved, so the file is complete by now; still verify."""
-        if (cat, iid, k) not in par["by_key"] and (None, iid, k) not in par["by_key"]:
+        e = par["by_key"].get((cat, iid, k)) or par["by_key"].get((None, iid, k))
+        if e is None:
+            return
+        # SDXL: bake_art.py writes a cut-out snapped PNG first; tile/backdrop
+        # outputs are only re-derived from the raw frame after the baker
+        # exits (_retile_sdxl_outputs). Hold these back so parallel QA does
+        # not score the cut-out version; the catch-up scan after rendering
+        # queues them once they are opaque.
+        if (self._generator() != comfy_backend.GENERATOR_COMFY
+                and comfy_backend.is_tile_render_mode(e.get("render_mode"))):
             return
         self._enqueue_png(par, cat, iid, k)
 
