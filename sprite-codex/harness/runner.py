@@ -1563,7 +1563,8 @@ class RunManager:
                 # with the rubric that does not penalise missing transparency.
                 kwargs = {}
                 if comfy_backend.is_tile_render_mode(e.get("render_mode")):
-                    kwargs["opaque"] = True
+                    frame = str(e.get("render_mode")).strip().lower() == comfy_backend.RENDER_MODE_FRAME
+                    kwargs["opaque"] = qa.BACKDROP if frame else True
                 text = qa.ask_qwen_score(rec["description"], uri,
                                          base_url=self._llm_url(), **kwargs)
                 rec["scores"] = qa.parse_scores(text)

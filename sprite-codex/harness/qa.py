@@ -32,6 +32,13 @@ RUBRIC = (
 )
 
 
+class _BackdropFlag(int):
+    """Truthy opaque flag marking a single backdrop frame rather than a tile."""
+
+
+BACKDROP = _BackdropFlag(1)
+
+
 def rubric_text(opaque: bool = False) -> str:
     """QA rubric for an asset. Tile/backdrop entries are intentionally fully
     opaque frames: the cutout-cleanliness demand is replaced by full-frame
@@ -44,15 +51,17 @@ def rubric_text(opaque: bool = False) -> str:
         "render_quality: pixel-art readability and even full-frame coverage "
         "(this asset is an intentionally opaque tile/backdrop with no cutout; "
         "the absence of transparency is NOT a flaw), no split/garbled artifacts")
-    text = text.replace(
-        "anchor_ease: ease of defining attachment/socket anchor points (clear limbs, "
-        "head, core, orientation)",
-        "anchor_ease: for a terrain tile shown as a 2x2 repeat, how seamlessly it "
-        "repeats (no visible seams, borders or grid lines); for a backdrop, how well "
-        "it works behind game UI")
-    return text.replace(
-        "You are shown a rendered sprite (nearest-neighbour upscaled on a checkerboard) ",
-        "You are shown a rendered terrain tile (repeated 2x2) or a backdrop ")
+    anchor = ("anchor_ease: ease of defining attachment/socket anchor points (clear limbs, "
+              "head, core, orientation)")
+    shown = "You are shown a rendered sprite (nearest-neighbour upscaled on a checkerboard) "
+    if isinstance(opaque, _BackdropFlag):
+        text = text.replace(anchor, "anchor_ease: how well this single backdrop works behind "
+                                    "game UI (readable shapes, calm composition)")
+        return text.replace(shown, "You are shown one rendered backdrop scene, which is "
+                                   "never tiled or repeated, ")
+    text = text.replace(anchor, "anchor_ease: how seamlessly this terrain tile repeats "
+                                "(no visible seams, borders or grid lines)")
+    return text.replace(shown, "You are shown a rendered terrain tile repeated 2x2 ")
 
 
 def prepare_qa_image(snapped_path, upscale: int = UPSCALE):

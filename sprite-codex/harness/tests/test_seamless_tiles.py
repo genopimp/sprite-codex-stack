@@ -236,6 +236,13 @@ class TestQaImages(unittest.TestCase):
         self.assertNotIn("clear limbs", r)
         self.assertIn("2x2", r)
 
+    def test_backdrop_rubric_is_not_about_tiling(self):
+        r = qa.rubric_text(qa.BACKDROP)
+        self.assertTrue(qa.BACKDROP == True)  # noqa: E712
+        self.assertIn("never tiled", r)
+        self.assertNotIn("2x2", r)
+        self.assertIn("opaque", r)
+
 
 if __name__ == "__main__":
     unittest.main()
