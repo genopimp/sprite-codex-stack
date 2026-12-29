@@ -388,6 +388,9 @@ class LineageStore:
             "scores": rec.get("scores") if isinstance(rec.get("scores"), dict) else None,
             "error": rec.get("error"),
             "refinement_note": rec.get("refinement_note", meta.get("refinement_note")),
+            # SH4: keep render_mode on the instance so tile/backdrop cards
+            # can offer the 3x3 seam preview in the Pool view as well.
+            "render_mode": rec.get("render_mode") or meta.get("render_mode"),
         }
         generator = rec.get("generator") or meta.get("generator")
         if generator:

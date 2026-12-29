@@ -341,6 +341,17 @@
   .scalepills .lbl { font-size: 12px; color: var(--dim); margin-right: 2px; }
   .scalebtn { padding: 4px 10px; font-size: 12px; border-radius: 20px; }
   .scalebtn.on { background: #26243d; border-color: var(--accent); color: #fff; }
+  /* ---- SH4: 3x3 seam preview for tile/backdrop cards ---- */
+  .previewbox .tilewrap {
+    display: none; width: 100%; aspect-ratio: 1;
+    border: 1px solid var(--line); border-radius: 6px;
+    background-repeat: repeat; background-size: 33.3334% 33.3334%;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+  }
+  .previewbox.tile3x3 .preview { display: none; }
+  .previewbox.tile3x3 .inset1x { display: none; }
+  .previewbox.tile3x3 .tilewrap { display: block; }
+  .previewbox .tiletoggle { position: absolute; left: 6px; top: 6px; z-index: 2; }
 </style>
 </head>
 <body>
@@ -592,7 +603,7 @@ const state = {
   generator: "sdxl", comfyHealthSeq: 0,
   pool: {}, poolCounts: { active: 0, loop: 0, final: 0, dropped: 0, total: 0 },
   poolFilter: "active", view: "run", previewScale: "zoom", openLineage: {}, cardsSig: "",
-  runActive: false, poolTimer: null,
+  runActive: false, poolTimer: null, tile3x3: {},
 };
 const $ = id => document.getElementById(id);
 
@@ -1186,11 +1197,16 @@ function scoreBars(s) {
     '<span class="track"><span class="fill" style="width:' + ((s[k] || 0) * 10) + '%"></span></span>' +
     '<span class="val">' + (s[k] == null ? "-" : s[k]) + "</span></div>").join("");
 }
+function isTileRec(rec, inst) {
+  const m = String((rec && rec.render_mode) || (inst && inst.render_mode) || "").toLowerCase();
+  return m === "opaque_full_bleed_tile" || m === "opaque_full_frame";
+}
 function cardHtml(rec, rank, inst) {
   const s = rec.scores;
   const imgSrc = (state.banded && rec.banded_image) ? rec.banded_image : (rec.image || rec.image_url);
   const iid = instanceIdOf(inst || rec);
   const base = baseOf(rec, inst);
+  const tile = isTileRec(rec, inst);
   let h = '<div class="top"><span class="rank">' + (rank ? "#" + rank : esc(rec.run_id || "")) + '</span>' +
     '<span class="overall">' + (s && typeof s.overall === "number" ? s.overall.toFixed(1) : "\u2014") + "</span></div>" +
     '<div class="name" title="' + esc(rec.description || "") + '">' + esc(rec.name || base) + "</div>" +
@@ -1198,7 +1214,11 @@ function cardHtml(rec, rank, inst) {
     (s ? ' &middot; <span class="' + (s.pass_flag ? "pass" : "fail") + '">' + (s.pass_flag ? "PASS" : "FAIL") + "</span>" : "") +
     (rec.run_id ? " &middot; " + esc(rec.run_id) : "") + "</div>" +
     badgesHtml(inst, rec) +
-    (imgSrc ? '<div class="previewbox"><img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(shortOf(rec, inst) || base) + '">' +
+    (imgSrc ? '<div class="previewbox' + (tile ? " tilemode" + (state.tile3x3[iid] ? " tile3x3" : "") : "") + '"' +
+      (tile ? ' data-iid="' + esc(iid) + '"' : "") + '>' +
+      '<img class="preview" loading="lazy" src="' + esc(imgSrc) + '" alt="' + esc(shortOf(rec, inst) || base) + '">' +
+      (tile ? '<div class="tilewrap" style="background-image:url(\'' + esc(imgSrc) + '\')" title="3&times;3 seam preview"></div>' +
+        '<button type="button" class="tiletoggle keyBtn' + (state.tile3x3[iid] ? " on" : "") + '" title="Toggle single / 3&times;3 tile preview">3&times;3</button>' : "") +
       '<div class="inset1x" title="Game scale 1x (64&times;64px)"><img loading="lazy" src="' + esc(imgSrc) + '" alt=""><span class="insetlbl">1&times;</span></div></div>' : "");
   if (s) h += '<div class="bars">' + scoreBars(s) + "</div>" +
     (s.notes ? '<div class="notes">&ldquo;' + esc(s.notes) + "&rdquo;</div>" : "");
@@ -1246,6 +1266,7 @@ function renderCards(force) {
     items.map(x => [x.iid, x.rec.scores && x.rec.scores.overall]),
     Object.values(state.pool).map(x => [x.instance_id, x.status, x.user_note, x.family_size]),
     Object.entries(state.openLineage),
+    Object.entries(state.tile3x3),
     state.results.length]);
   if (!force && sig === state.cardsSig && wrap.querySelector(".card")) return;
   state.cardsSig = sig;
@@ -1529,6 +1550,17 @@ async function saveNote(input) {
   } catch (e) { toast("Could not save note: " + e.message); }
 }
 $("cards").addEventListener("click", ev => {
+  const t3 = ev.target.closest("button.tiletoggle");
+  if (t3) {
+    const box = t3.closest(".previewbox");
+    if (box) {
+      const id = box.dataset.iid || "";
+      state.tile3x3[id] = !state.tile3x3[id];
+      box.classList.toggle("tile3x3", !!state.tile3x3[id]);
+      t3.classList.toggle("on", !!state.tile3x3[id]);
+    }
+    return;
+  }
   const b = ev.target.closest("button[data-status]");
   if (!b) return;
   curate(b.dataset.instance, b.dataset.status);
