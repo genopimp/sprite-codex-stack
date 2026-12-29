@@ -381,6 +381,16 @@
         Rewrite prompts with Qwen</label>
       <div id="rewritehint" style="font-size:12px;opacity:.7;margin-top:4px">
         Rewrite defaults to on. Choose a source file to auto-detect pre-optimized prompts.</div>
+      <div id="entrypick" hidden style="margin-top:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <label style="margin:0">Entries &mdash; <span id="entrypickcount">0</span> checked</label>
+          <span>
+            <button class="small" type="button" id="btnentryall">Select all</button>
+            <button class="small" type="button" id="btnentrynone">Select none</button>
+          </span>
+        </div>
+        <div id="entrylist" style="max-height:220px;overflow-y:auto;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:6px;margin-top:6px"></div>
+      </div>
       <label>LLM for prompt prep &amp; visual QA</label>
       <div class="llmopts" id="llmopts">
         <label class="pill"><input type="radio" name="llmtarget" value="local" checked>
@@ -1343,6 +1353,7 @@ $("btnllmcheck").addEventListener("click", () => checkLlmHealth());
 // ---------------------------------------------------------------- actions
 // Inspect a chosen source file so the rewrite checkbox can default
 // itself: off when every entry already has an optimized prompt, on otherwise.
+// Also fills the entry subset picker (all checked by default).
 async function inspectSource(path) {
   const hint = $("rewritehint");
   const cb = $("rewriteprompts");
@@ -1359,10 +1370,57 @@ async function inspectSource(path) {
       hint.textContent = data.preoptimized_count + " of " + n + " " + plural +
         " pre-optimized \u2014 rewrite on by default.";
     }
+    renderEntryPick(data.entries);
   } catch (e) {
     hint.textContent = "Could not inspect this source yet; rewrite defaults to on.";
+    renderEntryPick(null);
   }
 }
+
+// ------------------------------------------------------- entry subset picker
+let entryPickList = [];
+function updateEntryPickCount() {
+  const cbs = document.querySelectorAll("#entrylist input.entrycb");
+  let n = 0;
+  cbs.forEach(c => { if (c.checked) n++; });
+  $("entrypickcount").textContent = n + " / " + cbs.length;
+}
+function renderEntryPick(entries) {
+  const wrap = $("entrypick");
+  const list = $("entrylist");
+  entryPickList = Array.isArray(entries) ? entries.filter(e => e && e.id) : [];
+  list.innerHTML = "";
+  if (!entryPickList.length) { wrap.hidden = true; return; }
+  entryPickList.forEach(e => {
+    const label = document.createElement("label");
+    label.className = "pill";
+    label.style.display = "flex";
+    label.style.gap = "6px";
+    label.style.margin = "2px 0";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "entrycb";
+    cb.checked = true;
+    cb.dataset.entryid = String(e.id);
+    cb.addEventListener("change", updateEntryPickCount);
+    label.appendChild(cb);
+    const meta = [e.batch_group, e.render_mode].filter(Boolean).join(" \u00b7 ");
+    const span = document.createElement("span");
+    span.textContent = (e.name || e.id) + (meta ? " (" + meta + ")" : "");
+    label.appendChild(span);
+    list.appendChild(label);
+  });
+  wrap.hidden = false;
+  updateEntryPickCount();
+}
+$("btnentryall").addEventListener("click", () => {
+  document.querySelectorAll("#entrylist input.entrycb").forEach(c => { c.checked = true; });
+  updateEntryPickCount();
+});
+$("btnentrynone").addEventListener("click", () => {
+  document.querySelectorAll("#entrylist input.entrycb").forEach(c => { c.checked = false; });
+  updateEntryPickCount();
+});
 $("filepath").addEventListener("change", () => inspectSource($("filepath").value.trim()));
 
 async function doUpload() {
@@ -1389,6 +1447,14 @@ $("btnstart").addEventListener("click", async () => {
       llm_target: selectedLlmTarget(),
       generator: selectedGenerator(),
     };
+    // Subset: when the entry picker is visible and not everything is
+    // checked, send only the checked entry ids.
+    if (entryPickList.length) {
+      const cbs = Array.from(document.querySelectorAll("#entrylist input.entrycb"));
+      const checked = cbs.filter(c => c.checked).map(c => c.dataset.entryid);
+      if (!checked.length) { toast("Select at least one entry to run."); return; }
+      if (checked.length < cbs.length) body.ids = checked;
+    }
     const data = await api("/api/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

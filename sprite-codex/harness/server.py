@@ -9,14 +9,15 @@ Serves harness\\static\\index.html plus a small JSON API:
                               quick llama-server health probe
   GET  /api/runs           -> past + current runs (newest first)
   GET  /api/runs/<id>      -> run state, log tail, ranked results
-  POST /api/start          -> {source, variants, size, rewrite?,
+  POST /api/start          -> {source, variants, size, rewrite?, ids?,
                                llm_target?: "local"|"monolith", llm_url?}
   POST /api/cancel         -> cancel the active run
   POST /api/upload         -> multipart file OR raw body + X-Filename
   GET  /api/sources        -> quick-picks + repo source files + uploads
   GET  /api/inspect?source= -> entry counts, prompt_preoptimized count,
-                               render_mode counts and the rewrite default
-                               for a source file
+                               render_mode counts, the rewrite default and
+                               the per-entry list (id, name, render_mode,
+                               batch_group, size) for a source file
   GET  /media/<run>/<path> -> safe sprite PNGs from runs/<run>/output/...
   GET  /api/pool?filter=   -> per-instance pool (active|loop|final|dropped|all)
   GET  /api/lineage/<base_id> -> whole family of instances grouped by generation
@@ -471,6 +472,14 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 "all_preoptimized": all_pre,
                 "default_rewrite": self._rewrite_default_for(entries),
                 "render_mode_counts": mode_counts,
+                "entries": [{
+                    "id": e.get("id"),
+                    "name": e.get("name"),
+                    "render_mode": e.get("render_mode"),
+                    "batch_group": e.get("batch_group"),
+                    "size": e.get("size"),
+                    "prompt_preoptimized": bool(e.get("prompt_preoptimized")),
+                } for e in entries],
             })
 
         def _api_media(self, rel: str):
@@ -785,17 +794,35 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     400, "source file not found (pass an absolute path or an uploaded file name)")
             variants = _parse_variants(body.get("variants"), 2)
             size = _parse_size(body.get("size"), (64, 64))
+            # Optional subset of entry ids to run; empty list or omitted
+            # means all entries. Unknown ids are a 400 listing them.
+            ids = body.get("ids")
+            if ids is not None:
+                if not isinstance(ids, list):
+                    return self._send_error_json(400, "ids must be a list of entry ids")
+                ids = [str(x) for x in ids]
+            entries = []
+            if ids or body.get("rewrite") is None:
+                try:
+                    entries = parser.load_and_normalize(source)
+                except Exception as exc:  # noqa: BLE001
+                    if ids:
+                        return self._send_error_json(400, f"could not parse source: {exc}")
+                    entries = []  # unparseable: keep the old rewrite default
+            if ids:
+                try:
+                    selected = runner.select_entries(entries, ids)
+                except ValueError as exc:
+                    return self._send_error_json(400, str(exc))
+            else:
+                selected = entries
             # Explicit rewrite wins; when omitted, default like concepts/render:
-            # off only when every entry in the source already has an
-            # optimized prompt.
+            # off only when every (selected) entry already has an optimized
+            # prompt.
             if body.get("rewrite") is not None:
                 rewrite = bool(body.get("rewrite"))
             else:
-                try:
-                    entries = parser.load_and_normalize(source)
-                except Exception:  # noqa: BLE001 - unparseable: keep old default
-                    entries = []
-                rewrite = self._rewrite_default_for(entries)
+                rewrite = self._rewrite_default_for(selected)
             llm_target = body.get("llm_target", runner.DEFAULT_LLM_TARGET)
             llm_url = body.get("llm_url")
             try:
@@ -810,7 +837,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                 run_id = manager.start(str(source), variants=variants,
                                        size=size, rewrite=rewrite,
                                        llm_target=llm_target, llm_url=llm_url,
-                                       generator=generator)
+                                       generator=generator,
+                                       entry_ids=ids or None)
             except RuntimeError as exc:
                 return self._send_error_json(409, str(exc))
             except Exception as exc:  # noqa: BLE001
@@ -818,6 +846,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
             self._send_json({"ok": True, "run_id": run_id,
                              "source": str(source), "variants": variants,
                              "size": list(size), "rewrite": rewrite,
+                             "entry_ids": ids or None,
+                             "entry_count": len(selected) if ids else None,
                              "llm_target": llm_target, "llm_url": llm_url,
                              "generator": generator})
 

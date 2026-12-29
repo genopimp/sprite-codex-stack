@@ -371,6 +371,32 @@ def _nonempty(v) -> str:
     return v.strip() if isinstance(v, str) else ""
 
 
+def select_entries(entries: list, ids) -> list:
+    """Keep only the entries whose id appears in `ids`, in file order.
+
+    `ids` may be None or an empty list (meaning: all entries). Duplicate or
+    unknown-but-present ids are tolerated (a missing entry is simply not
+    repeated). Raises ValueError listing the unknown ids.
+    """
+    if not ids:
+        return list(entries)
+    wanted = [str(x).strip() for x in ids if str(x).strip()]
+    if not wanted:
+        return list(entries)
+    known = {str(e.get("id")) for e in entries}
+    unknown = [w for w in wanted if w not in known]
+    if unknown:
+        # de-duplicate the list for a clean error message, keep order
+        seen, uniq = set(), []
+        for w in unknown:
+            if w not in seen:
+                seen.add(w)
+                uniq.append(w)
+        raise ValueError("unknown entry id(s): " + ", ".join(uniq))
+    chosen = set(wanted)
+    return [e for e in entries if str(e.get("id")) in chosen]
+
+
 class RunManager:
     """Owns at most one active run. Thread-safe state persisted to
     runs/<run_id>/state.json and results.json after every update."""
@@ -528,9 +554,13 @@ class RunManager:
     # -- public API ----------------------------------------------------------
     def start(self, source: str, variants: int = 2, size=(64, 64),
               rewrite: bool = True, llm_target: str = DEFAULT_LLM_TARGET,
-              llm_url: str | None = None, generator: str | None = None) -> str:
+              llm_url: str | None = None, generator: str | None = None,
+              entry_ids: list | None = None) -> str:
+        """Start a run. entry_ids: optional subset of entry ids to run
+        (empty/None means all entries); order follows the source file."""
         llm_target, llm_url = resolve_llm(llm_target, llm_url)
         generator = comfy_backend.normalize_generator(generator)
+        entry_ids = [str(x) for x in entry_ids if str(x).strip()] if entry_ids else None
         with self.lock:
             if self.thread and self.thread.is_alive():
                 raise RuntimeError("a run is already in progress")
@@ -549,6 +579,7 @@ class RunManager:
                 "variants": int(variants),
                 "size": [int(size[0]), int(size[1])],
                 "rewrite": bool(rewrite),
+                "entry_ids": entry_ids,
                 "llm_target": llm_target,
                 "llm_url": llm_url,
                 "generator": generator,
@@ -907,6 +938,10 @@ class RunManager:
         if not raw:
             raise ValueError(f"no sprite descriptions found in {source}")
         entries = desc_parser.normalize_all(raw)
+        subset = self.state.get("entry_ids")
+        if subset:
+            entries = select_entries(entries, subset)
+            self.log(f"subset selected: running {len(entries)} of the entries in the source")
         self.log(f"parsed {len(entries)} descriptions from {source}")
         self.state["prep_total"] = len(entries)
         self.state["prep_done"] = 0
