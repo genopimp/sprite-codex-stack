@@ -185,6 +185,12 @@ class TestComfyShutdown(unittest.TestCase):
                    "12|D:\\LLM\\art-gen\\python.exe server.py\n")
         self.assertEqual(comfy_backend.parse_comfy_pids(listing, "D:\\LLM\\ComfyUI"), [10])
 
+    def test_netstat_listeners(self):
+        table = ("  TCP    127.0.0.1:8188   0.0.0.0:0   LISTENING   55\n"
+                 "  TCP    127.0.0.1:18188  0.0.0.0:0   LISTENING   66\n"
+                 "  TCP    127.0.0.1:8188   127.0.0.1:5000  ESTABLISHED  77\n")
+        self.assertEqual(comfy_backend.netstat_listeners(table, 8188), [55])
+
     def test_stop_kills_found_pids(self):
         with mock.patch.object(comfy_backend, "find_comfy_pids", return_value=[77]), \
                 mock.patch.object(comfy_backend.subprocess, "run") as run, \

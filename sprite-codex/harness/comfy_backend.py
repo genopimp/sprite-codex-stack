@@ -383,17 +383,34 @@ def find_comfy_pids(comfy_url: str = DEFAULT_COMFY_URL, comfy_dir: str = DEFAULT
     if (parsed.hostname or "") not in ("127.0.0.1", "localhost"):
         return []
     port = int(parsed.port or 8188)
-    ps = ("$c = Get-NetTCPConnection -LocalPort %d -State Listen -ErrorAction SilentlyContinue; "
-          "foreach ($i in ($c.OwningProcess | Sort-Object -Unique)) { "
-          "$p = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $i); "
-          "if ($p) { Write-Output ($p.ProcessId.ToString() + '|' + $p.CommandLine) } }" % port)
     try:
+        table = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                               timeout=30, creationflags=CREATE_NO_WINDOW).stdout
+        listeners = netstat_listeners(table, port)
+        if not listeners:
+            return []
+        flt = " or ".join(f"ProcessId={p}" for p in listeners)
+        ps = ("Get-CimInstance Win32_Process -Filter '%s' | ForEach-Object { "
+              "Write-Output ($_.ProcessId.ToString() + '|' + $_.CommandLine) }" % flt)
         out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", ps],
                              capture_output=True, text=True, timeout=30,
                              creationflags=CREATE_NO_WINDOW).stdout
     except Exception:  # noqa: BLE001
         return []
     return parse_comfy_pids(out, comfy_dir)
+
+
+def netstat_listeners(table: str, port: int) -> list:
+    """PIDs listening on `port` in `netstat -ano` output."""
+    pids = []
+    for line in str(table or "").splitlines():
+        parts = line.split()
+        if (len(parts) == 5 and parts[3].upper() == "LISTENING"
+                and parts[1].rsplit(":", 1)[-1] == str(port) and parts[4].isdigit()):
+            pid = int(parts[4])
+            if pid not in pids:
+                pids.append(pid)
+    return pids
 
 
 def parse_comfy_pids(listing: str, comfy_dir: str = DEFAULT_COMFY_DIR) -> list:
