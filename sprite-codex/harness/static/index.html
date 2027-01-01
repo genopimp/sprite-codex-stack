@@ -200,9 +200,9 @@
   /* ---- pool curation + lineage ---- */
   .poolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; padding: 8px 10px;
     background: #15151e; border: 1px solid var(--line); border-radius: 8px; }
-  .pooltabs, .viewtoggle { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-  .pooltab, .viewbtn { padding: 4px 10px; font-size: 12px; border-radius: 20px; }
-  .pooltab.on, .viewbtn.on { background: #26243d; border-color: var(--accent); color: #fff; }
+  .pooltabs { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+  .pooltab { padding: 4px 10px; font-size: 12px; border-radius: 20px; }
+  .pooltab.on { background: #26243d; border-color: var(--accent); color: #fff; }
   .pooltab .n { color: var(--dim); margin-left: 3px; font-variant-numeric: tabular-nums; }
   .pooltab.on .n { color: #cfc9ff; }
   #btnrefine { margin-left: auto; background: linear-gradient(90deg, #0e7490, #7c6cff); border-color: #22d3ee; color: #fff; font-weight: 600; }
@@ -362,7 +362,6 @@
     border-radius: 50%; font-size: 10px; margin-right: 6px; background: rgba(255,255,255,.08); color: var(--dim); }
   .toptab.on .stepn { background: rgba(255,255,255,.25); color: #fff; }
   .navsep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
-  .viewtoggle { display: none !important; }
   .settingsline { margin-top: 12px; font-size: 12px; color: var(--dim); }
   .settingsline a { color: var(--accent2); cursor: pointer; text-decoration: none; }
   #settingsview { padding: 16px 20px; display: grid; grid-template-columns: minmax(360px, 560px) minmax(280px, 420px); gap: 16px; align-items: start; }
@@ -371,13 +370,36 @@
   main.mode-generate > section:first-child { display: contents; }
   main.mode-generate > section:nth-child(2) { display: none; }
   main.mode-generate #pipelinepanel { margin-top: 0 !important; }
-  main.mode-review, main.mode-library { grid-template-columns: 300px minmax(0, 1fr); align-items: start; }
+  main.mode-review, main.mode-library { grid-template-columns: 400px minmax(0, 1fr); align-items: start; }
   main.mode-review #sourcepanel, main.mode-library #sourcepanel { display: none; }
   main.mode-review #pipelinepanel, main.mode-library #pipelinepanel { margin-top: 0 !important; }
   #tunerview { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: start; }
   #tunerview[hidden] { display: none; }
   #tunerview > .panel:first-child { grid-column: 1 / -1; }
   #tunerview > .panel:nth-child(2) #tunerlist { max-height: calc(100vh - 260px); }
+  main.mode-review #logtail, main.mode-library #logtail {
+    white-space: pre; word-break: normal; overflow: auto;
+  }
+  #logexpand { display: none; margin: 0 0 8px; }
+  @media (min-width: 981px) {
+    main.mode-review #logexpand, main.mode-library #logexpand { display: inline-block; }
+    main.log-wide.mode-review #pipelinepanel, main.log-wide.mode-library #pipelinepanel {
+      position: fixed; top: 64px; left: 20px; width: min(1100px, calc(100vw - 40px));
+      height: calc(100vh - 84px); overflow: auto; z-index: 40;
+      display: flex; flex-direction: column;
+      box-shadow: 0 12px 40px rgba(0,0,0,.6);
+    }
+    main.log-wide.mode-review #logexpand, main.log-wide.mode-library #logexpand { align-self: flex-start; }
+    main.log-wide.mode-review #logtail, main.log-wide.mode-library #logtail {
+      flex: 1; min-height: 180px; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere;
+    }
+  }
+  @media (max-width: 1280px) {
+    main.mode-review, main.mode-library { grid-template-columns: 300px minmax(0, 1fr); }
+  }
+  @media (max-width: 980px) {
+    main.mode-generate, main.mode-review, main.mode-library { grid-template-columns: 1fr; }
+  }
 </style>
 <link rel="stylesheet" href="/static/tuner.css">
 </head>
@@ -484,6 +506,7 @@
           <button type="button" class="coreq" id="coreHelpBtn" aria-label="Mini Neural Core key" title="What do the core animations mean?">?</button>
         </div>
       </div>
+      <button type="button" class="small" id="logexpand" aria-expanded="false" aria-controls="pipelinepanel">Expand log</button>
       <div id="logtail"></div>
     </div>
   </section>
@@ -515,10 +538,6 @@
         </div>
       </div>
       <div class="poolbar" id="poolbar">
-        <div class="viewtoggle" id="viewtoggle" role="tablist" aria-label="Sprite view">
-          <button type="button" class="viewbtn on" data-view="run" id="viewrun">Current Run</button>
-          <button type="button" class="viewbtn" data-view="pool" id="viewpool">Full Pool</button>
-        </div>
         <div class="pooltabs" id="pooltabs" role="tablist" aria-label="Pool filter">
           <button type="button" class="pooltab on" data-filter="active">Active</button>
           <button type="button" class="pooltab" data-filter="loop">In Loop <span class="n" id="cntloop">(0)</span></button>
@@ -684,7 +703,7 @@
   </div>
   <div class="panel">
     <h2>About these settings</h2>
-    <p class="setnote">These choices apply to every run started from <b>Generate</b> and to concept generation, enrichment and rendering on <b>Concepts</b>. They stay in effect while this page is open.</p>
+    <p class="setnote">These choices apply to every run started from <b>Generate</b> and to concept generation, enrichment and rendering on <b>Concepts</b>. They are saved in this browser and remain after a reload. If you change Rewrite prompts yourself, that choice overrides the automatic rewrite choice for each source file.</p>
   </div>
 </section>
 <div id="toast"></div>
@@ -1282,7 +1301,6 @@ function renderPoolBar() {
   b.title = state.runActive ? "A run is active; wait for it to finish" :
     ("Refine the " + n + " sprite instance(s) marked In Loop" + (shorts.length ? ": " + shorts.join(", ") : ""));
   document.querySelectorAll(".pooltab").forEach(t => t.classList.toggle("on", t.dataset.filter === state.poolFilter));
-  document.querySelectorAll(".viewbtn").forEach(t => t.classList.toggle("on", t.dataset.view === state.view));
   if (typeof updateLoopConceptsBtn === "function") updateLoopConceptsBtn();
 }
 async function refreshPool(force) {
@@ -1503,6 +1521,14 @@ async function inspectSource(path) {
       hint.textContent = data.preoptimized_count + " of " + n + " " + plural +
         " pre-optimized \u2014 rewrite on by default.";
     }
+    if (typeof savedSettings.rewriteprompts === "boolean") {
+      cb.checked = savedSettings.rewriteprompts;
+      hint.textContent = data.preoptimized_count + " of " + n + " " + plural +
+        " pre-optimized \u2014 using your saved rewrite setting (" + (cb.checked ? "on" : "off") + ").";
+      updateSettingsLine();
+    } else {
+      updateSettingsLine();
+    }
     renderEntryPick(data.entries);
   } catch (e) {
     hint.textContent = "Could not inspect this source yet; rewrite defaults to on.";
@@ -1597,6 +1623,8 @@ $("btnstart").addEventListener("click", async () => {
     toast("Run " + data.run_id + " started" +
       (data.rewrite ? " (Qwen rewrite on)" : " (using pre-optimized prompts)") + ".");
     state.results = [];
+    setTopView("review");
+    window.scrollTo(0, 0);
     renderCards();
     await refreshRuns();
     $("runsel").value = data.run_id;
@@ -1691,9 +1719,6 @@ $("cards").addEventListener("keydown", ev => {
 document.querySelectorAll(".pooltab").forEach(t => t.addEventListener("click", () => {
   state.poolFilter = t.dataset.filter; renderPoolBar(); renderCards(true);
 }));
-document.querySelectorAll(".viewbtn").forEach(t => t.addEventListener("click", () => {
-  state.view = t.dataset.view; renderPoolBar(); renderCards(true);
-}));
 $("btnrefine").addEventListener("click", async () => {
   try {
     const body = {
@@ -1751,8 +1776,41 @@ document.querySelectorAll('input[name="generator"]').forEach(r => r.addEventList
 $("btncomfycheck").addEventListener("click", () => checkComfyHealth());
 
 // ---------------------------------------------------------------- boot
+// ---------------------------------------------------------------- saved settings
+const SETTINGS_KEY = "spritecodex.settings.v1";
+let savedSettings = {};
+try {
+  const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) savedSettings = parsed;
+} catch (e) { savedSettings = {}; }
+
+function restoreSavedSettings() {
+  for (const name of ["llmtarget", "generator"]) {
+    if (typeof savedSettings[name] === "string") {
+      const radios = Array.from(document.querySelectorAll('input[name="' + name + '"]'));
+      const match = radios.find(r => r.value === savedSettings[name]);
+      if (match) match.checked = true;
+    }
+  }
+  for (const id of ["rewriteprompts", "notifydone"]) {
+    if (typeof savedSettings[id] === "boolean") $(id).checked = savedSettings[id];
+  }
+}
+restoreSavedSettings();
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t) return;
+  if ((t.name === "llmtarget" || t.name === "generator") && t.checked) {
+    savedSettings[t.name] = t.value;
+  } else if (t.id === "rewriteprompts" || t.id === "notifydone") {
+    savedSettings[t.id] = t.checked;
+  } else return;
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(savedSettings)); } catch (err) { }
+});
+
 (async function boot() {
   renderPipeline("idle", {});
+  if (typeof savedSettings.generator === "string" && selectedGenerator() === savedSettings.generator) onGeneratorChange();
   checkLlmHealth();
   state.llmHealthTimer = setInterval(checkLlmHealth, 20000);
   await refreshPool();
@@ -2034,9 +2092,22 @@ async function importConcepts(path) {
 // wiring
 document.querySelectorAll(".toptab").forEach(t => t.addEventListener("click", () => setTopView(t.dataset.top)));
 updateSettingsLine();
-document.querySelectorAll(".viewbtn").forEach(t => t.addEventListener("click", () => {
-  setTopView(t.dataset.view === "pool" ? "pool" : "review");
-}));
+(function () {
+  const btn = $("logexpand");
+  const main = document.querySelector("main");
+  function setWide(on) {
+    main.classList.toggle("log-wide", on);
+    btn.setAttribute("aria-expanded", on ? "true" : "false");
+    btn.textContent = on ? "Collapse log" : "Expand log";
+    const log = $("logtail");
+    log.scrollTop = log.scrollHeight;
+  }
+  btn.addEventListener("click", () => setWide(!main.classList.contains("log-wide")));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && main.classList.contains("log-wide")) setWide(false); });
+  document.querySelectorAll(".toptab").forEach(t => t.addEventListener("click", () => {
+    if (main.classList.contains("log-wide") && !main.classList.contains("mode-review") && !main.classList.contains("mode-library")) setWide(false);
+  }));
+})();
 $("btncgenerate").addEventListener("click", async () => {
   setConceptBusy(true, "Generating concepts with Qwen (" + selectedLlmTarget() + ")\u2026");
   try {
