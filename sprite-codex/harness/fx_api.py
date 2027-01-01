@@ -6,8 +6,11 @@ query/body come pre-parsed from server.py; errors map to 400/404.
 """
 from __future__ import annotations
 
+import fx_art
+import fx_artgen
 import fx_canvas
 import fx_edit
+import fx_frames
 import fx_history
 import fx_preview
 import fx_store
@@ -82,7 +85,45 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
         if method == "GET" and action == "preview_data":
             effect_id, theme = _effect(store, body, query)
             return 200, fx_canvas.preview_data(store, effect_id, theme)
+        # -- FX6: art slots, generation jobs and pickable assets ----------
+        if method == "GET" and action == "art_slots":
+            effect_id, theme = _effect(store, body, query)
+            return 200, fx_art.slots(store, effect_id, theme)
+        if method == "GET" and action == "art_jobs":
+            return 200, store.artgen.status(effect_id=_id(body, query),
+                                            art_id=_q(query, "art"))
+        if method == "GET" and action == "art_assets":
+            return 200, fx_art.list_assets(store, theme=_theme(body, query))
         if method == "POST":
+            # -- FX6: art pieces for effects ---------------------------
+            if action == "art_generate":
+                effect_id, theme = _effect(store, body, query)
+                return 200, store.artgen.start(
+                    effect_id, body.get("art"), theme=theme,
+                    prompt=body.get("prompt"), seed=body.get("seed"),
+                    attempts=body.get("attempts"))
+            if action == "art_assign":
+                effect_id, theme = _effect(store, body, query)
+                return 200, fx_art.assign_art(
+                    store, effect_id, body.get("art"), theme=theme,
+                    src_path=body.get("path"), prompt=body.get("prompt"))
+            if action == "art_pick":
+                effect_id, theme = _effect(store, body, query)
+                return 200, fx_art.assign_from_ref(
+                    store, effect_id, body.get("art"), body.get("asset"),
+                    theme=theme, prompt=body.get("prompt"))
+            if action == "art_clear":
+                effect_id, theme = _effect(store, body, query)
+                return 200, fx_art.clear_art(
+                    store, effect_id, body.get("art"), theme=theme)
+            if action == "frames_build":
+                effect_id, theme = _effect(store, body, query)
+                return 200, fx_frames.build(
+                    store, effect_id, body.get("art"), body.get("kind"),
+                    count=body.get("frames", body.get("count", 8)),
+                    size=body.get("size", fx_frames.DEFAULT_FRAME_SIZE),
+                    cols=body.get("cols"), params=body.get("params"),
+                    theme=theme)
             # -- FX4: launch, reuse, stop and reload the Godot preview ----
             if action == "preview_start":
                 effect_id, theme = _effect(store, body, query)
@@ -176,6 +217,10 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
     except fx_history.FxHistoryError as exc:
         return 400, {"error": str(exc)}
     except fx_preview.FxPreviewError as exc:
+        return 400, {"error": str(exc)}
+    except fx_art.FxArtError as exc:
+        return 400, {"error": str(exc)}
+    except fx_artgen.FxArtGenError as exc:
         return 400, {"error": str(exc)}
     except fx_store.FxStoreError as exc:
         return 400, {"error": str(exc)}

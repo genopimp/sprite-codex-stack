@@ -152,6 +152,23 @@ def write_text_atomic(path, text: str) -> None:
         raise
 
 
+def write_bytes_atomic(path, data: bytes) -> None:
+    """Same atomic contract as write_text_atomic, for PNG bytes (FX6)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".fx_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, str(path))
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def save_spec(spec: dict, path) -> None:
     write_text_atomic(path, to_json(spec) + "\n")
 

@@ -70,6 +70,16 @@ class FxStore:
         # FX4: launches and tracks the Godot preview process. Tests inject a
         # fake launcher so nothing real is ever started.
         self.preview = fx_preview.GodotPreview(self, launcher=preview_launcher)
+        # FX6: art generation jobs, created lazily (avoids an import cycle).
+        self._artgen = None
+
+    @property
+    def artgen(self):
+        """The FX6 ArtGenerator for this store (lazy import, no cycle)."""
+        if self._artgen is None:
+            import fx_artgen
+            self._artgen = fx_artgen.ArtGenerator(self)
+        return self._artgen
 
     # -- settings ------------------------------------------------------
     def settings(self) -> dict:
