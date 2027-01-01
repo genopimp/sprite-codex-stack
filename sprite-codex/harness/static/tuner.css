@@ -15,3 +15,30 @@
           border: 1px solid rgba(128,128,128,.25); border-radius: 8px; padding: 10px; }
 .fxok { color: #86efac; font-size: 12px; }
 .fxerr { color: #fca5a5; font-size: 12px; }
+
+/* FX2: full layer editor */
+#tunereditor { display: flex; flex-direction: column; gap: 10px; }
+.fxtopfields { border: 1px solid rgba(128,128,128,.25); border-radius: 8px;
+               padding: 8px 10px; background: rgba(0,0,0,.15); }
+.fxfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+            gap: 6px 14px; }
+.fxfield { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+           min-width: 0; }
+.fxlabel { flex: 0 0 108px; font-size: 11px; color: var(--dim);
+           overflow-wrap: anywhere; }
+.fxflderr { flex-basis: 100%; }
+.fxfield input[type="range"] { flex: 1; min-width: 70px; }
+.fxfield input[type="number"] { width: 84px; }
+.fxfield input[type="text"], .fxfield select { flex: 1; min-width: 90px; }
+.fxlayer { border: 1px solid rgba(128,128,128,.3); border-radius: 8px;
+           padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.fxlayerhead { display: flex; align-items: center; gap: 8px; }
+.fxlayerhead b { font-size: 13px; }
+.fxkind { font-size: 11px; padding: 1px 7px; border-radius: 10px;
+          border: 1px solid rgba(128,128,128,.4); color: var(--dim); }
+.fxgrow { flex: 1; }
+.fxrampstop { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.fxrampstop input[type="number"] { width: 70px; }
+.fxaddlayer { display: flex; align-items: center; gap: 8px; }
+#tunerraw summary { cursor: pointer; font-size: 12px; color: var(--dim);
+                    margin-top: 8px; }
