@@ -1,3 +1,4 @@
 # FX tuner working copies and local settings (never commit)
 fx_work/
 fx_settings.json
+harness_config.json

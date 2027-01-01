@@ -400,6 +400,36 @@
   @media (max-width: 980px) {
     main.mode-generate, main.mode-review, main.mode-library { grid-template-columns: 1fr; }
   }
+  /* Project home folder and source picker */
+  main.mode-generate { grid-template-columns: minmax(420px, 680px) minmax(360px, 1fr); }
+  @media (max-width: 980px) { main.mode-generate { grid-template-columns: 1fr; } }
+  .projectbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .projectlabel { font-size: 12px; color: var(--dim); }
+  .projectcurrent { font-size: 13px; overflow-wrap: anywhere; }
+  .projectlisthead { margin: 12px 0 8px; flex-wrap: wrap; }
+  .projectlisthead .quick > input { width: 150px; }
+  .projectfiles { max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .projectfile { width: 100%; display: flex; justify-content: space-between; align-items: center;
+    gap: 10px; text-align: left; background: transparent; border: 0; border-bottom: 1px solid var(--line);
+    border-radius: 0; padding: 8px 10px; font-size: 12px; }
+  .projectfile:last-child { border-bottom: 0; }
+  .projectfile:hover:not(:disabled) { background: var(--panel2); }
+  .projectfile.on { background: #26243d; box-shadow: inset 3px 0 var(--accent); }
+  .projectfile:disabled { opacity: .65; cursor: not-allowed; }
+  .projectfile .pfname { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+  .projectfile .pfpath, .projectfile .pfmeta { color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+  .projectfile .pfmeta { text-align: right; flex: none; }
+  .projectfile .pfinvalid { color: var(--warn); }
+  .projectempty { padding: 22px 12px; color: var(--dim); text-align: center; }
+  #projectdialog { width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 60px);
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  #projectdialog::backdrop { background: rgba(0,0,0,.6); }
+  #projectdialog h2 { margin: 0 0 8px; font-size: 16px; }
+  .projectdialogrow { display: flex; align-items: center; gap: 8px; }
+  .projectdialogrow > input, .projectdialogrow > select { flex: 1; min-width: 0; }
+  .folderlist { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .folderlist button { text-align: left; padding: 6px 10px; font-size: 13px; }
+  #cimportquick select { width: auto; min-width: 240px; max-width: 480px; }
 </style>
 <link rel="stylesheet" href="/static/tuner.css">
 </head>
@@ -421,14 +451,23 @@
   <section>
     <div class="panel" id="sourcepanel">
       <h2>Source</h2>
-      <label for="filepath">Local file path</label>
-      <input type="text" id="filepath" placeholder="C:\path\to\descriptions.json">
+      <div class="projectbar">
+        <div><div class="projectlabel">Project home folder</div><div id="projectcurrent" class="projectcurrent">Loading&hellip;</div></div>
+        <button type="button" class="small projectchoose">Choose folder</button>
+      </div>
+      <div class="projectbar projectlisthead">
+        <label class="cinline"><input type="checkbox" id="projectsubfolders" checked> Include subfolders</label>
+        <span class="quick" style="margin:0">
+          <input type="text" id="projectfilter" placeholder="Filter files..." aria-label="Filter project files">
+          <button type="button" class="small" id="projectrefresh">Refresh</button>
+        </span>
+      </div>
+      <div id="projectfiles" class="projectfiles" aria-live="polite"></div>
+      <div id="projectfilesstatus" class="cstatus"></div>
+      <label for="filepath">Selected source</label>
+      <input type="text" id="filepath" value="" placeholder="Select a JSON file or upload one" autocomplete="off">
       <label for="fileupload">or upload a file</label>
       <input type="file" id="fileupload">
-      <div class="quick">
-        <button class="small quickpick" data-name="archetypes.json">archetypes.json</button>
-        <button class="small quickpick" data-name="tiers_test.json">tiers_test.json</button>
-      </div>
       <div class="row">
         <div>
           <label for="variants">Variants (1-4)</label>
@@ -582,7 +621,7 @@
       <label class="cinline"><input type="checkbox" id="cgenoptimize" checked> Also optimize SDXL + FLUX prompts for generated concepts</label>
       <span class="csep">Import JSON:</span>
       <span class="quick" id="cimportquick"></span>
-      <input type="text" id="cimportpath" placeholder="or path to a JSON source">
+      <input type="text" id="cimportpath" value="" placeholder="or enter a file path" autocomplete="off">
       <button type="button" class="small" id="btncimport">Import</button>
       <button type="button" class="small" id="btncnew">+ New blank concept</button>
       <span class="cstatus" id="cstatus"></span>
@@ -705,7 +744,36 @@
     <h2>About these settings</h2>
     <p class="setnote">These choices apply to every run started from <b>Generate</b> and to concept generation, enrichment and rendering on <b>Concepts</b>. They are saved in this browser and remain after a reload. If you change Rewrite prompts yourself, that choice overrides the automatic rewrite choice for each source file.</p>
   </div>
+  <div class="panel">
+    <h2>Project home folder</h2>
+    <p class="setnote" id="settingsproject" style="overflow-wrap:anywhere"></p>
+    <p class="setnote" style="margin-top:8px">Generate and Concepts list the JSON sources in this folder. The folder is saved on the server and survives restarts.</p>
+    <div class="quick"><button type="button" class="small projectchoose">Choose folder</button></div>
+  </div>
 </section>
+<dialog id="projectdialog" aria-labelledby="projectdialogtitle">
+  <h2 id="projectdialogtitle">Project home folder</h2>
+  <label for="projectpath">Folder path on this computer</label>
+  <div class="projectdialogrow">
+    <input type="text" id="projectpath" placeholder="Enter a folder path" autocomplete="off">
+    <button type="button" class="small" id="projectbrowse">Browse</button>
+  </div>
+  <div id="folderbrowser" hidden>
+    <div class="projectdialogrow" style="margin-top:10px">
+      <button type="button" class="small" id="folderup">Up</button>
+      <select id="folderdrives" aria-label="Drive"></select>
+    </div>
+    <div id="folderlocation" class="projectcurrent" style="margin:8px 0"></div>
+    <div id="folderlist" class="folderlist"></div>
+  </div>
+  <div id="projecterror" class="err" role="alert" style="margin-top:8px"></div>
+  <div class="projectdialogrow" style="margin-top:14px">
+    <button type="button" class="small" id="projectclear">Clear folder</button>
+    <span style="flex:1"></span>
+    <button type="button" class="small" id="projectcancel">Cancel</button>
+    <button type="button" class="small primary" id="projectsave">Save folder</button>
+  </div>
+</dialog>
 <div id="toast"></div>
 <div id="pipTip"></div>
 <div id="legendPop" role="dialog" aria-label="Mini Neural Core key">
@@ -1505,12 +1573,15 @@ $("btnllmcheck").addEventListener("click", () => checkLlmHealth());
 // Inspect a chosen source file so the rewrite checkbox can default
 // itself: off when every entry already has an optimized prompt, on otherwise.
 // Also fills the entry subset picker (all checked by default).
+let inspectSourceSeq = 0;
 async function inspectSource(path) {
+  const inspectSeq = ++inspectSourceSeq;
   const hint = $("rewritehint");
   const cb = $("rewriteprompts");
   if (!path) return;
   try {
     const data = await api("/api/inspect?source=" + encodeURIComponent(path));
+    if (inspectSeq !== inspectSourceSeq || path !== $("filepath").value.trim()) return;
     const n = data.entry_count;
     const plural = n === 1 ? "entry" : "entries";
     if (data.all_preoptimized) {
@@ -1531,6 +1602,7 @@ async function inspectSource(path) {
     }
     renderEntryPick(data.entries);
   } catch (e) {
+    if (inspectSeq !== inspectSourceSeq) return;
     hint.textContent = "Could not inspect this source yet; rewrite defaults to on.";
     renderEntryPick(null);
   }
@@ -1582,12 +1654,18 @@ $("btnentrynone").addEventListener("click", () => {
 });
 $("filepath").addEventListener("change", () => inspectSource($("filepath").value.trim()));
 
-async function doUpload() {
+let uploadedSource = null;
+async function doUpload(force) {
   const f = $("fileupload").files[0];
   if (!f) return null;
+  if (!force && uploadedSource && uploadedSource.file === f) {
+    $("filepath").value = uploadedSource.data.filename;
+    return uploadedSource.data;
+  }
   const fd = new FormData();
   fd.append("file", f);
   const data = await api("/api/upload", { method: "POST", body: fd });
+  uploadedSource = { file: f, data: data };
   $("filepath").value = data.filename; // uploaded name resolves in uploads/
   toast("Uploaded " + data.filename + " (" + data.size + " bytes)");
   inspectSource(data.filename);
@@ -1597,7 +1675,7 @@ $("btnstart").addEventListener("click", async () => {
   try {
     await doUpload();
     const source = $("filepath").value.trim();
-    if (!source) { toast("Enter a local path or upload a file first."); return; }
+    if (!source) { toast("Select a JSON file or upload one first."); return; }
     const body = {
       source: source,
       variants: parseInt($("variants").value, 10) || 2,
@@ -1637,17 +1715,6 @@ $("btncancel").addEventListener("click", async () => {
     const data = await api("/api/cancel", { method: "POST" });
     toast(data.cancelled ? "Cancel requested." : "No active run.");
   } catch (e) { toast("Cancel failed: " + e.message); }
-});
-document.querySelectorAll(".quickpick").forEach(btn => {
-  btn.addEventListener("click", async () => {
-    const name = btn.dataset.name;
-    try {
-      const data = await api("/api/sources");
-      const hit = (data.sources || []).find(s => s.name === name);
-      $("filepath").value = hit ? hit.path : name;
-      inspectSource(hit ? hit.path : name);
-    } catch (e) { $("filepath").value = name; }
-  });
 });
 $("runsel").addEventListener("change", () => { stopPolling(); refreshRun($("runsel").value); });
 $("sortby").addEventListener("change", () => { state.sortBy = $("sortby").value; renderCards(); });
@@ -2070,11 +2137,7 @@ function updateLoopConceptsBtn() {
 }
 
 async function loadImportPicks() {
-  try {
-    const data = await api("/api/sources");
-    const picks = (data.sources || []).filter(s => s.quick_pick);
-    $("cimportquick").innerHTML = picks.map(s => '<button type="button" class="small cimp" data-path="' + esc(s.path) + '">' + esc(s.name) + '</button>').join("");
-  } catch (e) { /* ignore */ }
+  await loadProjectFiles();
 }
 async function importConcepts(path) {
   if (!path) { toast("Pick or type a JSON source to import."); return; }
@@ -2191,6 +2254,255 @@ $("cards").addEventListener("click", ev => {
   loopToConcepts([b.dataset.instance], b);
 });
 $("btnloopconcepts").addEventListener("click", () => loopToConcepts(null, $("btnloopconcepts")));
+// ---------------------------------------------------------------- project folder picker
+const PROJECT = { home: null, files: [], seq: 0, browsePath: null, browseParent: null, browseSeq: 0 };
+
+function projectPost(body) { return api("/api/project", jsonPost(body)); }
+
+function clearProjectSource() {
+  inspectSourceSeq++;
+  $("filepath").value = "";
+  renderEntryPick(null);
+  $("rewritehint").textContent = "Choose a source file to auto-detect pre-optimized prompts.";
+  renderProjectFiles();
+}
+
+function renderProjectFiles() {
+  const box = $("projectfiles");
+  box.replaceChildren();
+  const q = $("projectfilter").value.trim().toLowerCase();
+  if (!PROJECT.home) {
+    const empty = document.createElement("div");
+    empty.className = "projectempty";
+    empty.innerHTML = 'Choose a project home folder to see its JSON files.<div class="quick" style="justify-content:center"><button type="button" class="small primary projectchoose">Choose project folder</button></div>';
+    box.appendChild(empty);
+    return;
+  }
+  const files = PROJECT.files.filter(f => !q || f.relative_path.toLowerCase().includes(q));
+  if (!files.length) {
+    const empty = document.createElement("div");
+    empty.className = "projectempty";
+    empty.textContent = PROJECT.files.length ? "No files match this filter." : "No JSON files found in this folder.";
+    box.appendChild(empty);
+    return;
+  }
+  for (const f of files) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "projectfile" + (f.valid && $("filepath").value === f.path ? " on" : "");
+    b.disabled = !f.valid;
+    b.setAttribute("aria-pressed", b.classList.contains("on") ? "true" : "false");
+    const left = document.createElement("div");
+    const name = document.createElement("div"); name.className = "pfname"; name.textContent = f.name;
+    const rel = document.createElement("div"); rel.className = "pfpath"; rel.textContent = f.relative_path;
+    left.append(name, rel);
+    if (!f.valid) {
+      const err = document.createElement("div"); err.className = "pfpath pfinvalid";
+      err.textContent = "Not valid: " + (f.error || "could not parse");
+      left.appendChild(err);
+    }
+    const meta = document.createElement("div"); meta.className = "pfmeta";
+    if (f.valid) {
+      const count = document.createElement("div");
+      count.textContent = f.entry_count + (f.entry_count === 1 ? " entry" : " entries");
+      meta.appendChild(count);
+    }
+    if (f.modified) {
+      const mod = document.createElement("div");
+      mod.textContent = new Date(f.modified).toLocaleString([], {year:"numeric", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"});
+      meta.appendChild(mod);
+    }
+    b.append(left, meta);
+    if (f.valid) b.addEventListener("click", () => selectProjectFile(f));
+    box.appendChild(b);
+  }
+}
+
+async function verifyProjectFile(f) {
+  const data = await api("/api/project/files?path=" + encodeURIComponent(f.relative_path));
+  if (!data.file.valid) {
+    throw new Error(data.file.error || "This file is not a valid source.");
+  }
+  return data.file;
+}
+
+async function selectProjectFile(f) {
+  try {
+    const home = PROJECT.home;
+    const checked = await verifyProjectFile(f);
+    if (home !== PROJECT.home) return;
+    $("fileupload").value = "";
+    renderEntryPick(null);
+    $("filepath").value = checked.path;
+    renderProjectFiles();
+    await inspectSource(checked.path);
+  } catch (e) {
+    toast("Could not select file: " + e.message, 6000);
+    loadProjectFiles();
+  }
+}
+
+async function loadProjectFiles() {
+  const seq = ++PROJECT.seq;
+  $("projectfilesstatus").textContent = "Loading files\u2026";
+  try {
+    const data = await api("/api/project/files");
+    if (seq !== PROJECT.seq) return;
+    PROJECT.home = data.project_home;
+    PROJECT.files = data.files || [];
+    $("projectsubfolders").checked = data.include_subfolders !== false;
+    $("projectsubfolders").disabled = !PROJECT.home;
+    $("projectcurrent").textContent = PROJECT.home || "No folder selected";
+    $("settingsproject").textContent = PROJECT.home || "No folder selected";
+    renderProjectFiles();
+    const valid = PROJECT.files.filter(f => f.valid).length;
+    $("projectfilesstatus").textContent = data.error || (PROJECT.home ?
+      valid + " valid, " + (PROJECT.files.length - valid) + " invalid" + (data.truncated ? " (list limited; choose a smaller folder to see all files)" : "") : "");
+
+    const sel = document.createElement("select");
+    sel.id = "cimportselect";
+    sel.setAttribute("aria-label", "Project JSON file to import");
+    const first = document.createElement("option");
+    first.value = "";
+    first.textContent = PROJECT.home ? "Choose a project JSON file\u2026" : "No project folder selected";
+    sel.appendChild(first);
+    for (const f of PROJECT.files) {
+      const o = document.createElement("option");
+      o.value = f.relative_path;
+      o.disabled = !f.valid;
+      o.textContent = f.relative_path + (f.valid ? " (" + f.entry_count + ")" : " \u2014 not valid");
+      sel.appendChild(o);
+    }
+    sel.disabled = !PROJECT.home;
+    const wrap = $("cimportquick");
+    wrap.replaceChildren(sel);
+    const change = document.createElement("button");
+    change.type = "button"; change.className = "small projectchoose";
+    change.textContent = PROJECT.home ? "Change folder" : "Choose folder";
+    wrap.appendChild(change);
+    if (PROJECT.home) {
+      const refresh = document.createElement("button");
+      refresh.type = "button"; refresh.className = "small"; refresh.textContent = "Refresh";
+      refresh.addEventListener("click", loadProjectFiles);
+      wrap.appendChild(refresh);
+    }
+    sel.addEventListener("change", async () => {
+      const f = PROJECT.files.find(x => x.relative_path === sel.value);
+      if (!f) { $("cimportpath").value = ""; return; }
+      try {
+        const checked = await verifyProjectFile(f);
+        $("cimportpath").value = checked.path;
+      } catch (e) {
+        $("cimportpath").value = "";
+        toast("Could not select file: " + e.message, 6000);
+      }
+    });
+  } catch (e) {
+    if (seq !== PROJECT.seq) return;
+    $("projectfilesstatus").textContent = "Could not load project files: " + e.message;
+  }
+}
+
+function openProjectDialog() {
+  $("projectpath").value = PROJECT.home || "";
+  $("projecterror").textContent = "";
+  $("folderbrowser").hidden = true;
+  $("projectclear").hidden = !PROJECT.home;
+  PROJECT.browsePath = null;
+  $("projectdialog").showModal();
+  $("projectpath").focus();
+}
+
+async function browseProject(path) {
+  const seq = ++PROJECT.browseSeq;
+  $("projecterror").textContent = "";
+  $("folderbrowser").hidden = false;
+  try {
+    const data = await api("/api/project/browse" + (path ? "?path=" + encodeURIComponent(path) : ""));
+    if (seq !== PROJECT.browseSeq) return;
+    PROJECT.browsePath = data.path;
+    PROJECT.browseParent = data.parent;
+    $("projectpath").value = data.path;
+    $("folderlocation").textContent = data.path;
+    $("folderup").disabled = !data.parent;
+    const drives = $("folderdrives");
+    drives.replaceChildren();
+    for (const d of data.drives || []) {
+      const o = document.createElement("option"); o.value=d; o.textContent=d;
+      drives.appendChild(o);
+      if (data.path.toLowerCase().startsWith(d.toLowerCase())) o.selected=true;
+    }
+    const list = $("folderlist"); list.replaceChildren();
+    for (const f of data.folders || []) {
+      const b=document.createElement("button"); b.type="button";
+      b.textContent="\u25B8 " + f.name;
+      b.addEventListener("click", () => browseProject(f.path));
+      list.appendChild(b);
+    }
+    if (!(data.folders || []).length) {
+      const e=document.createElement("div"); e.className="projectempty"; e.textContent="No subfolders.";
+      list.appendChild(e);
+    }
+  } catch(e) {
+    if (seq === PROJECT.browseSeq) $("projecterror").textContent=e.message;
+  }
+}
+
+async function saveProject(home) {
+  $("projecterror").textContent="";
+  try {
+    const before=PROJECT.home;
+    const data=await projectPost({project_home:home});
+    if (before !== data.project_home) {
+      clearProjectSource();
+      $("fileupload").value="";
+      $("cimportpath").value="";
+    }
+    $("projectdialog").close();
+    $("projectfilter").value="";
+    await loadProjectFiles();
+  } catch(e) { $("projecterror").textContent=e.message; }
+}
+
+document.addEventListener("click", e => {
+  if (e.target.closest(".projectchoose")) openProjectDialog();
+});
+$("projectrefresh").addEventListener("click", loadProjectFiles);
+$("projectfilter").addEventListener("input", renderProjectFiles);
+$("projectsubfolders").addEventListener("change", async () => {
+  try { await projectPost({include_subfolders:$("projectsubfolders").checked}); await loadProjectFiles(); }
+  catch(e) { toast("Could not save setting: " + e.message, 6000); loadProjectFiles(); }
+});
+$("projectbrowse").addEventListener("click", () => {
+  const p=$("projectpath").value.trim();
+  const unquoted=p.replace(/^"(.*)"$/, "$1");
+  browseProject(unquoted);
+});
+$("folderup").addEventListener("click", () => { if(PROJECT.browseParent) browseProject(PROJECT.browseParent); });
+$("folderdrives").addEventListener("change", () => browseProject($("folderdrives").value));
+$("projectcancel").addEventListener("click", () => $("projectdialog").close());
+$("projectclear").addEventListener("click", () => saveProject(null));
+$("projectsave").addEventListener("click", () => {
+  const p=$("projectpath").value.trim();
+  if(!p) { $("projecterror").textContent="Enter or browse to a folder first."; return; }
+  saveProject(p);
+});
+$("projectpath").addEventListener("keydown", e => {
+  if(e.key==="Enter") { e.preventDefault(); $("projectsave").click(); }
+});
+$("filepath").addEventListener("input", () => { $("fileupload").value = ""; renderProjectFiles(); });
+$("fileupload").addEventListener("change", async () => {
+  const f=$("fileupload").files[0];
+  if(!f) return;
+  clearProjectSource();
+  try { await doUpload(true); }
+  catch(e) { toast("Upload failed: " + e.message, 6000); }
+  renderProjectFiles();
+});
+document.querySelectorAll(".toptab").forEach(t => t.addEventListener("click", () => {
+  if(t.dataset.top==="run" || t.dataset.top==="concepts") loadProjectFiles();
+}));
+
 loadImportPicks();
 loadConcepts();
 

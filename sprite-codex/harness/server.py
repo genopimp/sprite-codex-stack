@@ -50,6 +50,7 @@ import lineage  # noqa: E402
 import comfy_backend  # noqa: E402
 import concepts  # noqa: E402
 import parser  # noqa: E402
+import project_files  # noqa: E402
 import prompts  # noqa: E402
 import fx_api  # noqa: E402
 import fx_canvas  # noqa: E402
@@ -223,6 +224,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
                     return self._api_run(parsed.path[len("/api/runs/"):])
                 if path == "/api/sources":
                     return self._api_sources()
+                if path == "/api/project" or path.startswith("/api/project/"):
+                    return self._api_project("GET", path, parse_qs(parsed.query, keep_blank_values=True))
                 if path == "/api/inspect":
                     return self._api_inspect(parse_qs(parsed.query))
                 if path == "/api/pool":
@@ -452,6 +455,33 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
                              "variants": variants, "size": list(size),
                              "llm_target": llm_target, "llm_url": llm_url,
                              "generator": generator})
+
+        def _api_project(self, method, path, query):
+            try:
+                if path == "/api/project":
+                    if method == "GET":
+                        return self._send_json(project_files.get_config())
+                    ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                    if ctype != "application/json":
+                        return self._send_error_json(415, "Content-Type must be application/json")
+                    origin = self.headers.get("Origin")
+                    if origin and urlparse(origin).netloc != self.headers.get("Host"):
+                        return self._send_error_json(403, "cross-origin project changes are not allowed")
+                    return self._send_json(project_files.set_config(_read_json_body(self)))
+                if path == "/api/project/files":
+                    if any(k != "path" for k in query):
+                        return self._send_error_json(400, "unsupported query parameter")
+                    if "path" in query:
+                        rel = query["path"][0]
+                        p = project_files.resolve_file(rel)
+                        root = Path(project_files.get_config()["project_home"]).resolve()
+                        return self._send_json({"file": project_files.describe(root, root / rel)})
+                    return self._send_json(project_files.list_files())
+                if path == "/api/project/browse":
+                    return self._send_json(project_files.browse((query.get("path") or [""])[0]))
+                return self._send_error_json(404, "not found")
+            except project_files.ProjectError as exc:
+                return self._send_error_json(exc.status, str(exc))
 
         def _api_sources(self):
             sources = []
@@ -775,6 +805,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
                     return self._api_cancel()
                 if path == "/api/upload":
                     return self._api_upload()
+                if path == "/api/project":
+                    return self._api_project("POST", path, {})
                 if path == "/api/curation":
                     return self._api_curation()
                 if path == "/api/refine":
@@ -814,6 +846,10 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
             raw = (raw or "").strip()
             if not raw:
                 return None
+            # Prefer a literal absolute path, including file names containing "%".
+            literal = Path(raw)
+            if literal.is_absolute() and literal.is_file():
+                return literal
             p = Path(unquote(raw))
             if p.is_absolute() and p.exists() and p.is_file():
                 return p
