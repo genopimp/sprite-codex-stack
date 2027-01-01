@@ -73,3 +73,10 @@
 .fxlooplabel { display: flex; align-items: center; gap: 4px;
                font-size: 12px; color: var(--dim); }
 .fxctrlbar .cstatus { flex: 0 0 auto; font-size: 11px; }
+/* UI pass 2027-01-01: effects list beside the open effect */
+@media (min-width: 1100px) {
+  #tunerview { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: start; }
+  #tunerview[hidden] { display: none; }
+  #tunerview > .panel:first-child { grid-column: 1 / -1; }
+  #tunerview > .panel:nth-child(2) #tunerlist { max-height: calc(100vh - 260px); }
+}

@@ -355,6 +355,29 @@
   /* 256x144 backdrops: keep the 16:9 shape in the 3x3 view instead of
      squashing each repeat into a square cell. */
   .previewbox.tileframe .tilewrap { aspect-ratio: 16 / 9; }
+  /* UI pass 2027-01-01: workflow navigation and view layout */
+  main[hidden], #settingsview[hidden] { display: none !important; }
+  .toptabs { align-items: center; }
+  .toptab .stepn { display: inline-block; min-width: 16px; height: 16px; line-height: 16px; text-align: center;
+    border-radius: 50%; font-size: 10px; margin-right: 6px; background: rgba(255,255,255,.08); color: var(--dim); }
+  .toptab.on .stepn { background: rgba(255,255,255,.25); color: #fff; }
+  .navsep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+  .viewtoggle { display: none !important; }
+  .settingsline { margin-top: 12px; font-size: 12px; color: var(--dim); }
+  .settingsline a { color: var(--accent2); cursor: pointer; text-decoration: none; }
+  #settingsview { padding: 16px 20px; display: grid; grid-template-columns: minmax(360px, 560px) minmax(280px, 420px); gap: 16px; align-items: start; }
+  .setnote { color: var(--dim); font-size: 13px; margin: 0; }
+  main.mode-generate { grid-template-columns: minmax(380px, 520px) minmax(360px, 1fr); align-items: start; }
+  main.mode-generate > section:first-child { display: contents; }
+  main.mode-generate > section:nth-child(2) { display: none; }
+  main.mode-generate #pipelinepanel { margin-top: 0 !important; }
+  main.mode-review, main.mode-library { grid-template-columns: 300px minmax(0, 1fr); align-items: start; }
+  main.mode-review #sourcepanel, main.mode-library #sourcepanel { display: none; }
+  main.mode-review #pipelinepanel, main.mode-library #pipelinepanel { margin-top: 0 !important; }
+  #tunerview { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: start; }
+  #tunerview[hidden] { display: none; }
+  #tunerview > .panel:first-child { grid-column: 1 / -1; }
+  #tunerview > .panel:nth-child(2) #tunerlist { max-height: calc(100vh - 260px); }
 </style>
 <link rel="stylesheet" href="/static/tuner.css">
 </head>
@@ -363,15 +386,18 @@
   <h1>SPRITE-CODEX HARNESS</h1>
   <span class="sub">16-bit dark-surreal sprite QA &middot; http://127.0.0.1:8095</span>
   <nav class="toptabs" id="toptabs" role="tablist" aria-label="Harness views">
-    <button type="button" class="toptab" data-top="concepts" id="topconcepts">Concepts</button>
-    <button type="button" class="toptab on" data-top="run" id="toprun">Run</button>
-    <button type="button" class="toptab" data-top="pool" id="toppool">Pool</button>
-    <button type="button" class="toptab" data-top="tuner" id="toptuner">Tuner</button>
+    <button type="button" class="toptab" data-top="concepts" id="topconcepts" title="Step 1: author, import and prepare concepts"><span class="stepn">1</span>Concepts</button>
+    <button type="button" class="toptab on" data-top="run" id="toprun" title="Step 2: pick a source and start a batch run"><span class="stepn">2</span>Generate</button>
+    <button type="button" class="toptab" data-top="review" id="topreview" title="Step 3: review and QA the current run"><span class="stepn">3</span>Review / QA</button>
+    <button type="button" class="toptab" data-top="pool" id="toppool" title="Step 4: the full sprite pool, refinement and finals"><span class="stepn">4</span>Library</button>
+    <button type="button" class="toptab" data-top="tuner" id="toptuner" title="Step 5: tune and export attack effects"><span class="stepn">5</span>FX Tuner</button>
+    <span class="navsep" aria-hidden="true"></span>
+    <button type="button" class="toptab" data-top="settings" id="topsettings" title="LLM, generator and run options">Settings</button>
   </nav>
 </header>
-<main>
+<main class="mode-generate">
   <section>
-    <div class="panel">
+    <div class="panel" id="sourcepanel">
       <h2>Source</h2>
       <label for="filepath">Local file path</label>
       <input type="text" id="filepath" placeholder="C:\path\to\descriptions.json">
@@ -393,44 +419,17 @@
           <input type="text" id="size" value="64x64">
         </div>
       </div>
-      <label class="pill" style="margin-top:10px"><input type="checkbox" id="rewriteprompts" checked>
-        Rewrite prompts with Qwen</label>
-      <div id="rewritehint" style="font-size:12px;opacity:.7;margin-top:4px">
-        Rewrite defaults to on. Choose a source file to auto-detect pre-optimized prompts.</div>
-      <label class="pill" style="margin-top:6px"><input type="checkbox" id="notifydone">
-        Notify me when done</label>
-      <div id="entrypick" hidden style="margin-top:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <label style="margin:0">Entries &mdash; <span id="entrypickcount">0</span> checked</label>
-          <span>
-            <button class="small" type="button" id="btnentryall">Select all</button>
-            <button class="small" type="button" id="btnentrynone">Select none</button>
-          </span>
-        </div>
-        <div id="entrylist" style="max-height:220px;overflow-y:auto;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:6px;margin-top:6px"></div>
+    <div id="entrypick" hidden style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <label style="margin:0">Entries &mdash; <span id="entrypickcount">0</span> checked</label>
+        <span>
+          <button class="small" type="button" id="btnentryall">Select all</button>
+          <button class="small" type="button" id="btnentrynone">Select none</button>
+        </span>
       </div>
-      <label>LLM for prompt prep &amp; visual QA</label>
-      <div class="llmopts" id="llmopts">
-        <label class="pill"><input type="radio" name="llmtarget" value="local" checked>
-          Local (Alienware &middot; 127.0.0.1:8080)<span class="tag">default</span></label>
-        <label class="pill"><input type="radio" name="llmtarget" value="monolith">
-          Monolith (Remote &middot; 192.168.53.51:8080)</label>
-      </div>
-      <div class="llmhealth">
-        <span class="healthbadge" id="llmhealth" title=""><span class="dot"></span><span id="llmhealthtext">Checking&hellip;</span></span>
-        <button class="small" id="btnllmcheck" type="button" title="Re-check the selected LLM">Check</button>
-      </div>
-      <label style="margin-top:10px">Generator</label>
-      <div class="llmopts" id="genopts">
-        <label class="pill"><input type="radio" name="generator" value="sdxl" checked>
-          SDXL (diffusers)<span class="tag">default</span></label>
-        <label class="pill"><input type="radio" name="generator" value="comfyui_flux2_klein">
-          ComfyUI &middot; FLUX.2 klein 4B</label>
-      </div>
-      <div class="llmhealth" id="comfyhealthrow" hidden>
-        <span class="healthbadge" id="comfyhealth" title=""><span class="dot"></span><span id="comfyhealthtext">Checking&hellip;</span></span>
-        <button class="small" id="btncomfycheck" type="button" title="Re-check ComfyUI">Check</button>
-      </div>
+      <div id="entrylist" style="max-height:220px;overflow-y:auto;border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:6px;margin-top:6px"></div>
+    </div>
+      <div class="settingsline" id="settingsline"></div>
       <div class="btnrow">
         <button class="primary" id="btnstart">Start Run</button>
         <button class="danger" id="btncancel">Cancel Run</button>
@@ -491,7 +490,7 @@
   <section>
     <div class="panel">
       <div class="controls">
-        <h2 style="margin:0">Ranked Sprites</h2>
+        <h2 style="margin:0" id="rankedtitle">Ranked Sprites</h2>
         <span style="flex:1"></span>
         <label for="runsel" style="margin:0">Run</label>
         <select id="runsel" style="max-width:190px"></select>
@@ -649,6 +648,43 @@
       <summary>Raw JSON</summary>
       <pre id="tunerjson" class="fxjson">{}</pre>
     </details>
+  </div>
+</section>
+<section id="settingsview" hidden>
+  <div class="panel">
+    <h2>Run options</h2>
+      <label class="pill" style="margin-top:10px"><input type="checkbox" id="rewriteprompts" checked>
+      Rewrite prompts with Qwen</label>
+    <div id="rewritehint" style="font-size:12px;opacity:.7;margin-top:4px">
+      Rewrite defaults to on. Choose a source file to auto-detect pre-optimized prompts.</div>
+    <label class="pill" style="margin-top:6px"><input type="checkbox" id="notifydone">
+      Notify me when done</label>
+    <label>LLM for prompt prep &amp; visual QA</label>
+    <div class="llmopts" id="llmopts">
+      <label class="pill"><input type="radio" name="llmtarget" value="local" checked>
+        Local (Alienware &middot; 127.0.0.1:8080)<span class="tag">default</span></label>
+      <label class="pill"><input type="radio" name="llmtarget" value="monolith">
+        Monolith (Remote &middot; 192.168.53.51:8080)</label>
+    </div>
+    <div class="llmhealth">
+      <span class="healthbadge" id="llmhealth" title=""><span class="dot"></span><span id="llmhealthtext">Checking&hellip;</span></span>
+      <button class="small" id="btnllmcheck" type="button" title="Re-check the selected LLM">Check</button>
+    </div>
+    <label style="margin-top:10px">Generator</label>
+    <div class="llmopts" id="genopts">
+      <label class="pill"><input type="radio" name="generator" value="sdxl" checked>
+        SDXL (diffusers)<span class="tag">default</span></label>
+      <label class="pill"><input type="radio" name="generator" value="comfyui_flux2_klein">
+        ComfyUI &middot; FLUX.2 klein 4B</label>
+    </div>
+    <div class="llmhealth" id="comfyhealthrow" hidden>
+      <span class="healthbadge" id="comfyhealth" title=""><span class="dot"></span><span id="comfyhealthtext">Checking&hellip;</span></span>
+      <button class="small" id="btncomfycheck" type="button" title="Re-check ComfyUI">Check</button>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>About these settings</h2>
+    <p class="setnote">These choices apply to every run started from <b>Generate</b> and to concept generation, enrichment and rendering on <b>Concepts</b>. They stay in effect while this page is open.</p>
   </div>
 </section>
 <div id="toast"></div>
@@ -1729,16 +1765,29 @@ $("btncomfycheck").addEventListener("click", () => checkComfyHealth());
 const CSTATE = { concepts: [], selected: new Set(), fresh: new Set(), busy: false, loaded: false };
 
 function setTopView(view) {
+  if (view === "generate") view = "run";
   const conceptsOn = view === "concepts";
   const tunerOn = view === "tuner";
+  const settingsOn = view === "settings";
+  const mainOn = !conceptsOn && !tunerOn && !settingsOn;
   $("conceptsview").hidden = !conceptsOn;
   $("tunerview").hidden = !tunerOn;
-  document.querySelector("main").hidden = conceptsOn || tunerOn;
-  if (!conceptsOn && !tunerOn && (view === "run" || view === "pool")) {
-    state.view = view; renderPoolBar(); renderCards(true);
+  $("settingsview").hidden = !settingsOn;
+  const main = document.querySelector("main");
+  main.hidden = !mainOn;
+  if (mainOn) {
+    const mode = view === "review" ? "review" : (view === "pool" ? "library" : "generate");
+    main.classList.remove("mode-generate", "mode-review", "mode-library");
+    main.classList.add("mode-" + mode);
+    state.topMode = mode;
+    state.view = mode === "library" ? "pool" : "run";
+    const title = $("rankedtitle");
+    if (title) title.textContent = mode === "library" ? "Sprite Library" : "Review / QA";
+    renderPoolBar(); renderCards(true);
   }
   document.querySelectorAll(".toptab").forEach(t => {
-    const on = (conceptsOn || tunerOn) ? t.dataset.top === view : t.dataset.top === state.view;
+    let on = t.dataset.top === view;
+    if (mainOn && view === "run") on = t.dataset.top === "run";
     t.classList.toggle("on", on);
   });
   if (conceptsOn && !CSTATE.loaded) loadConcepts();
@@ -1746,7 +1795,24 @@ function setTopView(view) {
     window.fxTuner.refreshList();
     window.fxTuner.refreshPreview();
   }
+  updateSettingsLine();
 }
+
+function updateSettingsLine() {
+  const el = $("settingsline");
+  if (!el) return;
+  const llm = document.querySelector('input[name="llmtarget"]:checked');
+  const gen = document.querySelector('input[name="generator"]:checked');
+  const llmTxt = llm && llm.value === "monolith" ? "Monolith" : "Local LLM";
+  const genTxt = gen && gen.value !== "sdxl" ? "ComfyUI FLUX.2 klein" : "SDXL";
+  const rw = $("rewriteprompts") && $("rewriteprompts").checked ? "prompt rewrite on" : "prompt rewrite off";
+  el.innerHTML = "Using " + llmTxt + " &middot; " + genTxt + " &middot; " + rw + ' &middot; <a id="settingslink" role="button" tabindex="0">change in Settings</a>';
+  const link = $("settingslink");
+  if (link) link.addEventListener("click", () => setTopView("settings"));
+}
+document.addEventListener("change", (e) => {
+  if (e.target && (e.target.name === "llmtarget" || e.target.name === "generator" || e.target.id === "rewriteprompts")) updateSettingsLine();
+});
 
 function cval(v) {
   if (v == null) return "";
@@ -1905,7 +1971,7 @@ async function renderConceptsRun(ids) {
       ids, variants: parseInt($("variants").value, 10) || 2,
       size: $("size").value.trim() || "64x64", generator: selectedGenerator() })));
     toast("Run " + data.run_id + " started from " + data.count + " concept(s)" + (data.rewrite ? " (Qwen rewrite on)" : " (using optimized prompts)") + ".");
-    setTopView("run");
+    setTopView("review");
     state.view = "run";
     await refreshRuns();
     $("runsel").value = data.run_id;
@@ -1967,8 +2033,9 @@ async function importConcepts(path) {
 
 // wiring
 document.querySelectorAll(".toptab").forEach(t => t.addEventListener("click", () => setTopView(t.dataset.top)));
+updateSettingsLine();
 document.querySelectorAll(".viewbtn").forEach(t => t.addEventListener("click", () => {
-  document.querySelectorAll(".toptab").forEach(x => x.classList.toggle("on", x.dataset.top === t.dataset.view));
+  setTopView(t.dataset.view === "pool" ? "pool" : "review");
 }));
 $("btncgenerate").addEventListener("click", async () => {
   setConceptBusy(true, "Generating concepts with Qwen (" + selectedLlmTarget() + ")\u2026");
