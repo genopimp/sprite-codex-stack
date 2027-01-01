@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 
+import fx_history
 import fx_spec
 import fx_store
 from fx_store import FxStoreError
@@ -123,7 +124,7 @@ def _unique_layer_id(layers, kind: str) -> str:
     return f"{kind}_{n}"
 
 
-def _apply(store, effect_id, mutate, theme, field=None):
+def _apply(store, effect_id, mutate, theme, field=None, label="edit"):
     """Apply one edit to a copy: validate, then save atomically or reject."""
     spec, theme = _spec_for_edit(store, effect_id, theme)
     draft = copy.deepcopy(spec)
@@ -142,10 +143,14 @@ def _apply(store, effect_id, mutate, theme, field=None):
                 "errors": list(dict.fromkeys(extra + validation["errors"])),
                 "warnings": validation["warnings"]}
     path = store.working_path(effect_id, theme)
+    # FX3: the state this edit replaces goes on the on-disk undo stack
+    fx_history.record(store, effect_id, theme, spec, label)
     fx_spec.save_spec(draft, path)  # temp file + replace: never half-written
-    return {"ok": True, "saved": True, "id": effect_id, "theme": theme,
-            "field": field, "spec": draft, "errors": [],
-            "warnings": validation["warnings"], "working_path": str(path)}
+    result = {"ok": True, "saved": True, "id": effect_id, "theme": theme,
+              "field": field, "spec": draft, "errors": [],
+              "warnings": validation["warnings"], "working_path": str(path)}
+    result["history"] = fx_history.state(store, effect_id, theme)
+    return result
 # ---------------------------------------------------------- structural edits
 def add_layer(store, effect_id, kind, layer=None, theme=None) -> dict:
     """Append a new layer of any kind, with defaults or caller overrides."""
@@ -176,7 +181,7 @@ def add_layer(store, effect_id, kind, layer=None, theme=None) -> dict:
             base.update(override)
         layers.append(base)
 
-    return _apply(store, effect_id, mutate, theme)
+    return _apply(store, effect_id, mutate, theme, label=f"add {kind}")
 
 
 def remove_layer(store, effect_id, layer_id, theme=None) -> dict:
@@ -187,7 +192,8 @@ def remove_layer(store, effect_id, layer_id, theme=None) -> dict:
         i, _ = _find_layer(layers, layer_id)
         layers.pop(i)
 
-    return _apply(store, effect_id, mutate, theme)
+    return _apply(store, effect_id, mutate, theme,
+                  label=f"remove {layer_id}")
 
 
 def duplicate_layer(store, effect_id, layer_id, theme=None) -> dict:
@@ -207,7 +213,8 @@ def duplicate_layer(store, effect_id, layer_id, theme=None) -> dict:
         clone["id"] = new_id
         layers.insert(i + 1, clone)
 
-    return _apply(store, effect_id, mutate, theme)
+    return _apply(store, effect_id, mutate, theme,
+                  label=f"duplicate {layer_id}")
 def move_layer(store, effect_id, layer_id, direction=None, index=None,
                theme=None) -> dict:
     """Reorder a layer: direction 'up'/'down' or an absolute index."""
@@ -234,7 +241,8 @@ def move_layer(store, effect_id, layer_id, direction=None, index=None,
                 raise FxStoreError(f"index {j} is out of range")
         layers.insert(j, layers.pop(i))
 
-    return _apply(store, effect_id, mutate, theme)
+    return _apply(store, effect_id, mutate, theme,
+                  label=f"move {layer_id}")
 
 
 def set_layer_enabled(store, effect_id, layer_id, enabled, theme=None) -> dict:
@@ -247,7 +255,8 @@ def set_layer_enabled(store, effect_id, layer_id, enabled, theme=None) -> dict:
         _, layer = _find_layer(layers, layer_id)
         layer["enabled"] = enabled
 
-    return _apply(store, effect_id, mutate, theme)
+    return _apply(store, effect_id, mutate, theme,
+                  label=f"{'enable' if enabled else 'disable'} {layer_id}")
 
 
 # ---------------------------------------------------------- field edits
@@ -279,7 +288,8 @@ def set_layer_field(store, effect_id, layer_id, field, value,
         else:
             layer[field] = copy.deepcopy(value)
 
-    return _apply(store, effect_id, mutate, theme, field=field)
+    return _apply(store, effect_id, mutate, theme, field=field,
+                  label=f"field {layer_id}.{field}")
 
 
 def set_top_field(store, effect_id, field, value, theme=None) -> dict:
@@ -296,4 +306,5 @@ def set_top_field(store, effect_id, field, value, theme=None) -> dict:
     def mutate(spec):
         spec[field] = copy.deepcopy(value)
 
-    return _apply(store, effect_id, mutate, theme, field=field)
+    return _apply(store, effect_id, mutate, theme, field=field,
+                  label=f"field {field}")

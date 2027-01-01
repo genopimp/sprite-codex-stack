@@ -3,7 +3,8 @@
 // validation errors are shown next to the field they belong to.
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { effects: [], openId: null, spec: null, errors: {} };
+  const state = { effects: [], openId: null, spec: null, errors: {},
+                  history: null, versions: [] };
 
   const KINDS = ["projectile", "trail", "impact", "residue", "spawn",
                  "shake", "flash", "light", "sound_cue"];
@@ -165,6 +166,8 @@
       state.val = data.validation || null;
       renderEditor();
       renderList();
+      refreshHistory();
+      listVersions();
     } catch (err) {
       setStatus("error: " + err.message);
     }
@@ -196,6 +199,7 @@
                 (data.warnings && data.warnings.length
                   ? " \u00b7 " + data.warnings.length + " warnings" : ""));
       renderEditor();
+      refreshHistory();
       if (done) done();
     } else {
       state.errors[field || ""] = (data.errors || []).join("; ");
@@ -237,6 +241,170 @@
       setStatus("error: " + err.message);
     }
   }
+  // ------------------------------------------------- undo/redo, versions
+  // FX3: the undo/redo stacks live on the server (fx_work/.../history), so
+  // Ctrl+Z / Ctrl+Y and a server restart both keep working.
+  async function apiGet(path) {
+    const resp = await fetch(path);
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || ("HTTP " + resp.status));
+    return data;
+  }
+
+  async function refreshHistory() {
+    if (!state.openId) return;
+    try {
+      const h = await apiGet("/api/fx/history?id=" +
+                             encodeURIComponent(state.openId));
+      state.history = h;
+      $("tunerundo").disabled = !h.can_undo;
+      $("tunerredo").disabled = !h.can_redo;
+      const last = (list) => (list && list.length
+        ? ": " + list[list.length - 1] : "");
+      $("tunerundo").title = "Undo (Ctrl+Z)" + last(h.undo_labels);
+      $("tunerredo").title = "Redo (Ctrl+Y)" + last(h.redo_labels);
+      $("tunerhist").textContent = h.undo_count + " undo \u00b7 " +
+        h.redo_count + " redo (limit " + h.limit + ")";
+    } catch (err) {
+      state.history = null;
+    }
+  }
+
+  async function step(direction) {
+    if (!state.openId) return;
+    try {
+      const data = await api("/api/fx/" + direction, { id: state.openId });
+      state.errors = {};
+      state.spec = data.spec;
+      state.val = { valid: true, errors: [], warnings: data.warnings || [] };
+      state.history = data.history || state.history;
+      setStatus((direction === "undo" ? "undid " : "redid ") +
+                (data.step || direction));
+      renderEditor();
+      refreshHistory();
+    } catch (err) {
+      setStatus(err.message);
+    }
+  }
+
+  async function saveVersion() {
+    if (!state.openId) { setStatus("open an effect first"); return; }
+    const label = ($("tunerlabel").value || "").trim();
+    if (!label) { setStatus("enter a version label first"); return; }
+    try {
+      const data = await api("/api/fx/version_save",
+                             { id: state.openId, label: label });
+      $("tunerlabel").value = "";
+      setStatus("saved version " + data.version);
+      renderVersions(data.versions ? data.versions.versions : []);
+    } catch (err) {
+      setStatus("error: " + err.message);
+    }
+  }
+
+  async function listVersions() {
+    if (!state.openId) return;
+    try {
+      const data = await apiGet("/api/fx/version_list?id=" +
+                                encodeURIComponent(state.openId));
+      renderVersions(data.versions || []);
+    } catch (err) {
+      setStatus("error: " + err.message);
+    }
+  }
+
+  function renderVersions(versions) {
+    state.versions = versions || [];
+    const box = $("tunerversions");
+    box.innerHTML = "";
+    if (!state.versions.length) {
+      box.appendChild(el("div", "empty",
+                         "No saved versions yet. Use the label field above."));
+      return;
+    }
+    state.versions.forEach((v) => {
+      const row = el("div", "fxverrow");
+      const info = el("div", "fxverinfo");
+      info.appendChild(el("b", null, v.label || v.name));
+      info.appendChild(el("small", null,
+                          v.name + " \u00b7 " + (v.saved_at || "?") +
+                          " \u00b7 " + v.layers + " layers"));
+      row.appendChild(info);
+      const mk = (label, title, fn) => {
+        const b = el("button", "small", label);
+        b.type = "button";
+        b.title = title;
+        b.addEventListener("click", fn);
+        row.appendChild(b);
+      };
+      mk("Restore", "Restore this version (undoable)",
+         () => restoreVersion(v.name));
+      mk("Diff", "Compare this version with the working copy",
+         () => diffVersion(v.name));
+      box.appendChild(row);
+    });
+  }
+
+  async function restoreVersion(name) {
+    if (!state.openId) return;
+    if (!window.confirm("Restore version " + name +
+                        "? The working copy is replaced (undoable).")) return;
+    try {
+      const data = await api("/api/fx/version_restore",
+                             { id: state.openId, version: name });
+      if (data.saved) {
+        state.errors = {};
+        state.spec = data.spec;
+        state.val = { valid: true, errors: [],
+                      warnings: data.warnings || [] };
+        state.history = data.history || state.history;
+        setStatus("restored " + name);
+        renderEditor();
+        refreshHistory();
+        listVersions();
+      } else {
+        setStatus("cannot restore: " + (data.errors || []).join("; "));
+      }
+    } catch (err) {
+      setStatus("error: " + err.message);
+    }
+  }
+
+  async function diffVersion(name) {
+    if (!state.openId) return;
+    const pre = $("tunerdifftext");
+    try {
+      const data = await api("/api/fx/version_diff",
+                             { id: state.openId, version: name });
+      pre.textContent = data.equal
+        ? name + " is identical to the working copy."
+        : data.change_count + " change(s):\n" + data.lines.join("\n");
+    } catch (err) {
+      pre.textContent = "error: " + err.message;
+    }
+    $("tunerdiff").open = true;
+  }
+
+  function tunerVisible() {
+    const view = $("tunerview");
+    return !!view && !view.hidden;
+  }
+
+  function onKeydown(ev) {
+    if (!tunerVisible()) return;
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const key = (ev.key || "").toLowerCase();
+    if (key === "z") {
+      ev.preventDefault();
+      step(ev.shiftKey ? "redo" : "undo");
+    } else if (key === "y") {
+      ev.preventDefault();
+      step("redo");
+    }
+  }
+
   // ------------------------------------------------- editor rendering
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -536,5 +704,10 @@
   window.fxTuner = { refreshList: refreshList };
   $("tunerrefresh").addEventListener("click", refreshList);
   $("btntunercreate").addEventListener("click", createEffect);
+  $("tunerundo").addEventListener("click", () => step("undo"));
+  $("tunerredo").addEventListener("click", () => step("redo"));
+  $("tunersavever").addEventListener("click", saveVersion);
+  $("tunerlistver").addEventListener("click", listVersions);
+  document.addEventListener("keydown", onKeydown);
   renderEditor();
 })();

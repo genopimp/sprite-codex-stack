@@ -14,6 +14,7 @@ import re
 import shutil
 from pathlib import Path
 
+import fx_history
 import fx_spec
 
 HARNESS_DIR = Path(__file__).resolve().parent
@@ -141,7 +142,19 @@ class FxStore:
             "validation": fx_spec.validate_spec(
                 spec, self._known_art_ids(theme)),
             "working_path": str(self.working_path(effect_id, theme)),
+            # FX3: undo/redo state survives a server restart on disk
+            "history": fx_history.state(self, effect_id, theme),
         }
+
+    def _before_state(self, effect_id, theme):
+        """Current working spec (what an edit would replace), or None."""
+        wpath = self.working_path(effect_id, theme)
+        if not wpath.is_file():
+            return None
+        try:
+            return fx_spec.load_spec(wpath)
+        except (fx_spec.FxSpecError, OSError):
+            return None
 
     # -- operations ----------------------------------------------------
     def list_effects(self, theme=None) -> dict:
@@ -261,6 +274,9 @@ class FxStore:
                     "(nothing to reset to)")
         wdir = self.work_dir(effect_id, theme)
         wdir.mkdir(parents=True, exist_ok=True)
+        before = self._before_state(effect_id, theme)
+        if before is not None:
+            fx_history.record(self, effect_id, theme, before, "reset to seed")
         fx_spec.write_text_atomic(self.working_path(effect_id, theme), text)
         spec = fx_spec.load_spec(self.working_path(effect_id, theme))
         result = self._open_result(effect_id, spec, theme)
@@ -284,7 +300,12 @@ class FxStore:
                     "warnings": validation["warnings"]}
         wdir = self.work_dir(effect_id, theme)
         wdir.mkdir(parents=True, exist_ok=True)
+        before = self._before_state(effect_id, theme)
         fx_spec.save_spec(spec, self.working_path(effect_id, theme))
-        return {"ok": True, "saved": True, "id": effect_id, "theme": theme,
-                "errors": [], "warnings": validation["warnings"],
-                "working_path": str(self.working_path(effect_id, theme))}
+        if before is not None:
+            fx_history.record(self, effect_id, theme, before, "save spec")
+        result = {"ok": True, "saved": True, "id": effect_id, "theme": theme,
+                  "errors": [], "warnings": validation["warnings"],
+                  "working_path": str(self.working_path(effect_id, theme))}
+        result["history"] = fx_history.state(self, effect_id, theme)
+        return result

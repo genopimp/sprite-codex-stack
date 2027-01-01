@@ -7,7 +7,9 @@ query/body come pre-parsed from server.py; errors map to 400/404.
 from __future__ import annotations
 
 import fx_edit
+import fx_history
 import fx_store
+import fx_versions
 
 
 def _q(query, key):
@@ -17,6 +19,25 @@ def _q(query, key):
     if isinstance(v, list):
         v = v[0] if v else None
     return v
+
+
+def _id(body, query):
+    """Effect id from a POST body or a GET query string."""
+    return body.get("id") or _q(query, "id")
+
+
+def _theme(body, query):
+    return _q(query, "theme") or body.get("theme")
+
+
+def _effect(store, body, query):
+    """Effect id, rejected with 404 when neither shipped nor working exists."""
+    effect_id = _id(body, query)
+    theme = _theme(body, query)
+    if not (store.working_path(effect_id, theme).is_file()
+            or store.shipped_path(effect_id, theme).is_file()):
+        raise KeyError(effect_id)
+    return effect_id, theme
 
 
 def handle(store, method: str, path: str, query=None, body=None) -> tuple:
@@ -32,6 +53,13 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
             return 200, store.save_settings(body)
         if method == "GET" and action == "list":
             return 200, store.list_effects(theme=_q(query, "theme"))
+        # -- FX3: undo/redo and saved versions -------------------------
+        if method == "GET" and action == "history":
+            effect_id, theme = _effect(store, body, query)
+            return 200, fx_history.state(store, effect_id, theme)
+        if method == "GET" and action == "version_list":
+            effect_id, theme = _effect(store, body, query)
+            return 200, fx_versions.list_versions(store, effect_id, theme)
         if method == "POST":
             if action == "open":
                 return 200, store.open_effect(body.get("id"),
@@ -81,10 +109,37 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
                 return 200, fx_edit.set_top_field(
                     store, body.get("id"), body.get("field"),
                     body.get("value"), theme=body.get("theme"))
+            # -- FX3: undo/redo and saved versions ---------------------
+            if action == "undo":
+                effect_id, theme = _effect(store, body, {})
+                return 200, fx_history.undo(store, effect_id, theme)
+            if action == "redo":
+                effect_id, theme = _effect(store, body, {})
+                return 200, fx_history.redo(store, effect_id, theme)
+            if action == "history_clear":
+                effect_id, theme = _effect(store, body, {})
+                return 200, fx_history.clear(store, effect_id, theme)
+            if action == "version_save":
+                return 200, fx_versions.save_version(
+                    store, body.get("id"), theme=body.get("theme"),
+                    label=body.get("label"))
+            if action == "version_list":
+                return 200, fx_versions.list_versions(
+                    store, body.get("id"), theme=body.get("theme"))
+            if action == "version_restore":
+                return 200, fx_versions.restore_version(
+                    store, body.get("id"), theme=body.get("theme"),
+                    version=body.get("version"), label=body.get("label"))
+            if action == "version_diff":
+                return 200, fx_versions.diff_versions(
+                    store, body.get("id"), theme=body.get("theme"),
+                    version=body.get("version"), label=body.get("label"))
         return 404, {"error": "not found"}
     except KeyError as exc:
         eff_id = exc.args[0] if exc.args else body.get("id")
         return 404, {"error": f"unknown effect '{eff_id}'"}
+    except fx_history.FxHistoryError as exc:
+        return 400, {"error": str(exc)}
     except fx_store.FxStoreError as exc:
         return 400, {"error": str(exc)}
     except fx_store.fx_spec.FxSpecError as exc:
