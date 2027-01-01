@@ -239,7 +239,8 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
                             "/api/fx/preview_command",
                             "/api/fx/preview_data",
                             "/api/fx/art_slots", "/api/fx/art_jobs",
-                            "/api/fx/art_assets"):
+                            "/api/fx/art_assets", "/api/fx/export_plan",
+                            "/api/fx/bindings"):
                     status, obj = fx_api.handle(
                         fx, "GET", path, query=parse_qs(parsed.query))
                     return self._send_json(obj, status=status)
