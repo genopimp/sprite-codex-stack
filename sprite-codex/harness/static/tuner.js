@@ -770,10 +770,13 @@
     box.appendChild(add);
     $("tunerjson").textContent = JSON.stringify(spec, null, 2);
     updateValid();
+    // FX5: the canvas preview replays whatever the editor now shows
+    if (window.fxCanvas) window.fxCanvas.reload();
   }
 
   window.fxTuner = { refreshList: refreshList,
-                     refreshPreview: refreshPreview };
+                     refreshPreview: refreshPreview,
+                     state: state };
   $("tunerrefresh").addEventListener("click", refreshList);
   $("btntunercreate").addEventListener("click", createEffect);
   $("tunerpreview").addEventListener("click", previewStart);

@@ -6,6 +6,7 @@ query/body come pre-parsed from server.py; errors map to 400/404.
 """
 from __future__ import annotations
 
+import fx_canvas
 import fx_edit
 import fx_history
 import fx_preview
@@ -77,6 +78,10 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
             effect_id, theme = _effect(store, body, query)
             return 200, {"ok": True, "id": effect_id,
                          "command": _preview(store).command(effect_id, theme)}
+        # -- FX5: canvas preview data (resolved spec + art URLs) ----------
+        if method == "GET" and action == "preview_data":
+            effect_id, theme = _effect(store, body, query)
+            return 200, fx_canvas.preview_data(store, effect_id, theme)
         if method == "POST":
             # -- FX4: launch, reuse, stop and reload the Godot preview ----
             if action == "preview_start":

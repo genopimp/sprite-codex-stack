@@ -52,6 +52,7 @@ import concepts  # noqa: E402
 import parser  # noqa: E402
 import prompts  # noqa: E402
 import fx_api  # noqa: E402
+import fx_canvas  # noqa: E402
 import fx_store  # noqa: E402
 
 HOST = os.environ.get("HARNESS_HOST", "127.0.0.1")
@@ -235,10 +236,13 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
                 if path in ("/api/fx/settings", "/api/fx/list",
                             "/api/fx/history", "/api/fx/version_list",
                             "/api/fx/preview_status",
-                            "/api/fx/preview_command"):
+                            "/api/fx/preview_command",
+                            "/api/fx/preview_data"):
                     status, obj = fx_api.handle(
                         fx, "GET", path, query=parse_qs(parsed.query))
                     return self._send_json(obj, status=status)
+                if path == "/api/fx/art":
+                    return self._api_fx_art(parse_qs(parsed.query))
                 if path.startswith("/static/"):
                     return self._api_static(parsed.path[len("/static/"):])
                 return self._send_error_json(404, "not found")
@@ -279,6 +283,26 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
             info["targets"] = dict(runner.LLM_TARGETS)
             info["default_target"] = runner.DEFAULT_LLM_TARGET
             self._send_json(info)
+
+        def _api_fx_art(self, query: dict):
+            """FX5: serve one art PNG for the canvas preview (404 when none)."""
+            def _one(key):
+                vals = query.get(key)
+                return vals[0] if vals else None
+            art_id = (_one("art") or "").strip()
+            effect_id = _one("id")
+            theme = _one("theme")
+            try:
+                path = fx_canvas.resolve_art_file(fx, effect_id, art_id,
+                                                  theme=theme)
+            except (fx_store.FxStoreError, ValueError):
+                return self._send_error_json(400, "invalid art id")
+            if path is None:
+                return self._send_error_json(404, f"no art '{art_id}'")
+            try:
+                return self._send_file(path)
+            except OSError:
+                return self._send_error_json(404, f"no art '{art_id}'")
 
         def _api_run(self, run_id: str):
             run_id = unquote(run_id).strip()

@@ -626,6 +626,24 @@
       <summary>Version diff vs working copy</summary>
       <pre id="tunerdifftext" class="fxjson">Pick a version to compare it with the working copy.</pre>
     </details>
+    <div class="fxcanvaswrap">
+      <div class="fxtop">
+        <h2>Canvas preview</h2>
+        <span class="cstatus fxapprox"
+              title="Fast in-browser approximation of the effect">approximate - Godot preview is exact</span>
+      </div>
+      <canvas id="fxcanvas" width="640" height="360"></canvas>
+      <div class="fxtop fxctrlbar">
+        <button type="button" class="small" id="fxcanvasplay"
+                title="Play / pause the canvas preview">&#9654; Play</button>
+        <label class="fxlooplabel"
+               title="Restart from 0 ms when the timeline ends"><input
+                type="checkbox" id="fxcanvasloop" checked> Loop</label>
+        <input type="range" id="fxcanvastime" min="0" max="200" step="1"
+               value="0" title="Timeline scrubber (ms)">
+        <span class="cstatus" id="fxcanvastimetext">0 / 200 ms</span>
+      </div>
+    </div>
     <div id="tunereditor"><div class="empty">Open an effect to edit its layers.</div></div>
     <details id="tunerraw">
       <summary>Raw JSON</summary>
@@ -2053,5 +2071,6 @@ applyPreviewScale();
 
 </script>
 <script src="/static/tuner.js"></script>
+<script src="/static/tuner_canvas.js"></script>
 </body>
 </html>

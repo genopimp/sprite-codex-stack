@@ -58,3 +58,18 @@
 #tunerdiff summary { cursor: pointer; font-size: 12px; color: var(--dim); }
 #tunerraw summary { cursor: pointer; font-size: 12px; color: var(--dim);
                     margin-top: 8px; }
+
+/* FX5: fast in-browser canvas preview */
+.fxcanvaswrap { border: 1px solid rgba(128,128,128,.3); border-radius: 8px;
+                padding: 8px 10px; display: flex; flex-direction: column;
+                gap: 8px; }
+.fxcanvaswrap h2 { margin: 0; }
+.fxapprox { color: var(--dim); font-size: 11px; }
+#fxcanvas { width: 100%; max-width: 640px; aspect-ratio: 16 / 9;
+            border: 1px solid rgba(128,128,128,.35); border-radius: 8px;
+            background: #14121f; image-rendering: pixelated; }
+.fxctrlbar { gap: 10px; }
+.fxctrlbar #fxcanvastime { flex: 1; min-width: 160px; }
+.fxlooplabel { display: flex; align-items: center; gap: 4px;
+               font-size: 12px; color: var(--dim); }
+.fxctrlbar .cstatus { flex: 0 0 auto; font-size: 11px; }
