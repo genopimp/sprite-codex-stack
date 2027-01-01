@@ -233,7 +233,9 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
                 if path.startswith("/media/"):
                     return self._api_media(parsed.path[len("/media/"):])
                 if path in ("/api/fx/settings", "/api/fx/list",
-                            "/api/fx/history", "/api/fx/version_list"):
+                            "/api/fx/history", "/api/fx/version_list",
+                            "/api/fx/preview_status",
+                            "/api/fx/preview_command"):
                     status, obj = fx_api.handle(
                         fx, "GET", path, query=parse_qs(parsed.query))
                     return self._send_json(obj, status=status)

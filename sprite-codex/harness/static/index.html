@@ -611,6 +611,17 @@
       <button type="button" class="small" id="tunerlistver">Versions</button>
     </div>
     <div id="tunerversions"></div>
+    <div class="fxtop fxprevbar">
+      <button type="button" class="small" id="tunerpreview"
+              title="Open this effect in the game's Godot FX preview scene">
+        &#9654; Preview in Godot</button>
+      <button type="button" class="small" id="tunerpreviewstop"
+              title="Close the preview this tab started">Stop preview</button>
+      <button type="button" class="small" id="tunerpreviewbuild"
+              title="Run dotnet build on the game project (only when asked)">
+        Build</button>
+      <span class="cstatus" id="tunerprevstatus">preview not running</span>
+    </div>
     <details id="tunerdiff">
       <summary>Version diff vs working copy</summary>
       <pre id="tunerdifftext" class="fxjson">Pick a version to compare it with the working copy.</pre>
@@ -1713,7 +1724,10 @@ function setTopView(view) {
     t.classList.toggle("on", on);
   });
   if (conceptsOn && !CSTATE.loaded) loadConcepts();
-  if (tunerOn && window.fxTuner) window.fxTuner.refreshList();
+  if (tunerOn && window.fxTuner) {
+    window.fxTuner.refreshList();
+    window.fxTuner.refreshPreview();
+  }
 }
 
 function cval(v) {

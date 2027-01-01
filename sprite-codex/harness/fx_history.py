@@ -17,6 +17,7 @@ import datetime
 import json
 from pathlib import Path
 
+import fx_preview
 import fx_spec
 
 HISTORY_LIMIT = 200        # kept steps; the brief requires at least 50
@@ -106,6 +107,8 @@ def _write(store, effect_id, theme, spec):
     path = store.working_path(effect_id, theme)
     path.parent.mkdir(parents=True, exist_ok=True)
     fx_spec.save_spec(spec, path)
+    # FX4: a preview watching this file reloads on the atomic replace
+    fx_preview.note_write(store, effect_id, theme)
     return path
 
 

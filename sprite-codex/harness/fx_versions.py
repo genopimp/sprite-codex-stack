@@ -167,6 +167,8 @@ def restore_version(store, effect_id, theme=None, version=None,
     fx_spec.parse_spec(fx_spec.to_json(spec))
     validation = fx_spec.validate_spec(spec, store._known_art_ids(theme))
     if not validation["valid"]:
+        import fx_preview
+        fx_preview.note_error(store, effect_id, theme, validation["errors"])
         return {"ok": False, "saved": False, "id": effect_id, "theme": theme,
                 "version": path.name, "spec": spec,
                 "errors": validation["errors"],
@@ -180,6 +182,8 @@ def restore_version(store, effect_id, theme=None, version=None,
     if before is not None:
         fx_history.record(store, effect_id, theme, before,
                           f"restore {path.stem}")
+    import fx_preview
+    fx_preview.note_write(store, effect_id, theme)
     return {"ok": True, "saved": True, "id": effect_id, "theme": theme,
             "version": path.name, "restored": True,
             "spec": copy.deepcopy(spec), "errors": [],

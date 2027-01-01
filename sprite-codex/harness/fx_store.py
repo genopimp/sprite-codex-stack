@@ -15,6 +15,7 @@ import shutil
 from pathlib import Path
 
 import fx_history
+import fx_preview
 import fx_spec
 
 HARNESS_DIR = Path(__file__).resolve().parent
@@ -24,8 +25,14 @@ DEFAULT_THEME = "cancellith"
 DEFAULT_GODOT_EXE = (r"C:\Users\edwar\tools\godot-dotnet"
                      r"\Godot_v4.8-stable_mono_win64"
                      r"\Godot_v4.8-stable_mono_win64_console.exe")
+# FX4: the Godot project sits in a subfolder of the game repo, and the preview
+# scene lives in it; both stay settings so no Cancellith path is hardcoded.
+DEFAULT_GODOT_PROJECT_DIR = ""   # empty: <game_repo>/godot (see fx_preview)
+DEFAULT_PREVIEW_SCENE = fx_preview.DEFAULT_PREVIEW_SCENE
 DEFAULT_SETTINGS_PATH = HARNESS_DIR / "fx_settings.json"
 DEFAULT_WORK_ROOT = HARNESS_DIR / "fx_work"
+SETTING_KEYS = ("game_repo", "theme", "godot_exe", "godot_project_dir",
+                "preview_scene")
 
 THEME_RE = re.compile(r"^[a-z0-9_-]{1,64}$")
 EFFECT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -54,11 +61,15 @@ def check_theme(theme) -> str:
 
 
 class FxStore:
-    def __init__(self, settings_path=None, work_root=None):
+    def __init__(self, settings_path=None, work_root=None,
+                 preview_launcher=None):
         self.settings_path = (Path(settings_path) if settings_path
                               else DEFAULT_SETTINGS_PATH)
         self.work_root = (Path(work_root) if work_root
                           else DEFAULT_WORK_ROOT)
+        # FX4: launches and tracks the Godot preview process. Tests inject a
+        # fake launcher so nothing real is ever started.
+        self.preview = fx_preview.GodotPreview(self, launcher=preview_launcher)
 
     # -- settings ------------------------------------------------------
     def settings(self) -> dict:
@@ -74,23 +85,29 @@ class FxStore:
         game_repo = str(stored.get("game_repo") or DEFAULT_GAME_REPO)
         theme = str(stored.get("theme") or DEFAULT_THEME)
         godot_exe = str(stored.get("godot_exe") or DEFAULT_GODOT_EXE)
-        return {
-            "game_repo": game_repo,
-            "theme": theme,
-            "godot_exe": godot_exe,
+        project_dir = str(stored.get("godot_project_dir")
+                          or DEFAULT_GODOT_PROJECT_DIR)
+        scene = str(stored.get("preview_scene") or DEFAULT_PREVIEW_SCENE)
+        data = {"game_repo": game_repo, "theme": theme,
+                "godot_exe": godot_exe, "godot_project_dir": project_dir,
+                "preview_scene": scene}
+        data.update({
             "settings_file": str(self.settings_path),
             "work_root": str(self.work_root),
             "defaults": {"game_repo": DEFAULT_GAME_REPO,
                          "theme": DEFAULT_THEME,
-                         "godot_exe": DEFAULT_GODOT_EXE},
-        }
+                         "godot_exe": DEFAULT_GODOT_EXE,
+                         "godot_project_dir": DEFAULT_GODOT_PROJECT_DIR,
+                         "preview_scene": DEFAULT_PREVIEW_SCENE},
+        })
+        return data
 
     def save_settings(self, updates: dict) -> dict:
         current = self.settings()
-        for key in ("game_repo", "theme", "godot_exe"):
+        for key in SETTING_KEYS:
             if key in updates and updates[key] is not None:
                 current[key] = str(updates[key]).strip() or current[key]
-        data = {k: current[k] for k in ("game_repo", "theme", "godot_exe")}
+        data = {k: current[k] for k in SETTING_KEYS}
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
         fx_spec.write_text_atomic(
             self.settings_path, json.dumps(data, indent=2) + "\n")
@@ -279,6 +296,7 @@ class FxStore:
             fx_history.record(self, effect_id, theme, before, "reset to seed")
         fx_spec.write_text_atomic(self.working_path(effect_id, theme), text)
         spec = fx_spec.load_spec(self.working_path(effect_id, theme))
+        fx_preview.note_write(self, effect_id, theme)
         result = self._open_result(effect_id, spec, theme)
         result["reset_origin"] = origin
         return result
@@ -295,6 +313,7 @@ class FxStore:
                 f"spec id '{spec_id}' does not match effect id '{effect_id}'")
         validation = fx_spec.validate_spec(spec, self._known_art_ids(theme))
         if not validation["valid"]:
+            fx_preview.note_error(self, effect_id, theme, validation["errors"])
             return {"ok": False, "saved": False, "id": effect_id,
                     "theme": theme, "errors": validation["errors"],
                     "warnings": validation["warnings"]}
@@ -304,6 +323,7 @@ class FxStore:
         fx_spec.save_spec(spec, self.working_path(effect_id, theme))
         if before is not None:
             fx_history.record(self, effect_id, theme, before, "save spec")
+        fx_preview.note_write(self, effect_id, theme)
         result = {"ok": True, "saved": True, "id": effect_id, "theme": theme,
                   "errors": [], "warnings": validation["warnings"],
                   "working_path": str(self.working_path(effect_id, theme))}

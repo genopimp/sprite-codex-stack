@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fx_edit
 import fx_history
+import fx_preview
 import fx_store
 import fx_versions
 
@@ -40,6 +41,14 @@ def _effect(store, body, query):
     return effect_id, theme
 
 
+def _preview(store):
+    """The Godot preview runner attached to the store (FX4)."""
+    runner = getattr(store, "preview", None)
+    if runner is None:
+        raise fx_preview.FxPreviewError("preview is unavailable")
+    return runner
+
+
 def handle(store, method: str, path: str, query=None, body=None) -> tuple:
     body = body if isinstance(body, dict) else {}
     if not path.startswith("/api/fx/"):
@@ -60,7 +69,28 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
         if method == "GET" and action == "version_list":
             effect_id, theme = _effect(store, body, query)
             return 200, fx_versions.list_versions(store, effect_id, theme)
+        # -- FX4: Godot preview status -----------------------------------
+        if method == "GET" and action == "preview_status":
+            effect_id, theme = _effect(store, body, query)
+            return 200, _preview(store).status(effect_id, theme)
+        if method == "GET" and action == "preview_command":
+            effect_id, theme = _effect(store, body, query)
+            return 200, {"ok": True, "id": effect_id,
+                         "command": _preview(store).command(effect_id, theme)}
         if method == "POST":
+            # -- FX4: launch, reuse, stop and reload the Godot preview ----
+            if action == "preview_start":
+                effect_id, theme = _effect(store, body, query)
+                return 200, _preview(store).start(effect_id, theme)
+            if action == "preview_stop":
+                effect_id, theme = _effect(store, body, query)
+                return 200, _preview(store).stop(effect_id, theme)
+            if action == "preview_reload":
+                effect_id, theme = _effect(store, body, query)
+                return 200, _preview(store).reload(effect_id, theme)
+            if action == "preview_build":
+                # only ever runs because a button asked for it
+                return 200, _preview(store).build()
             if action == "open":
                 return 200, store.open_effect(body.get("id"),
                                               theme=body.get("theme"))
@@ -139,6 +169,8 @@ def handle(store, method: str, path: str, query=None, body=None) -> tuple:
         eff_id = exc.args[0] if exc.args else body.get("id")
         return 404, {"error": f"unknown effect '{eff_id}'"}
     except fx_history.FxHistoryError as exc:
+        return 400, {"error": str(exc)}
+    except fx_preview.FxPreviewError as exc:
         return 400, {"error": str(exc)}
     except fx_store.FxStoreError as exc:
         return 400, {"error": str(exc)}

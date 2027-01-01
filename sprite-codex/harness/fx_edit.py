@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 
 import fx_history
+import fx_preview
 import fx_spec
 import fx_store
 from fx_store import FxStoreError
@@ -138,14 +139,19 @@ def _apply(store, effect_id, mutate, theme, field=None, label="edit"):
         extra.append(str(exc))
     validation = fx_spec.validate_spec(draft, store._known_art_ids(theme))
     if extra or not validation["valid"]:
+        errors = list(dict.fromkeys(extra + validation["errors"]))
+        # FX4: the rejected edit still shows up in the preview status line
+        fx_preview.note_error(store, effect_id, theme, errors)
         return {"ok": False, "saved": False, "id": effect_id,
                 "theme": theme, "field": field, "spec": draft,
-                "errors": list(dict.fromkeys(extra + validation["errors"])),
+                "errors": errors,
                 "warnings": validation["warnings"]}
     path = store.working_path(effect_id, theme)
     # FX3: the state this edit replaces goes on the on-disk undo stack
     fx_history.record(store, effect_id, theme, spec, label)
     fx_spec.save_spec(draft, path)  # temp file + replace: never half-written
+    # FX4: the running Godot preview reloads on this atomic replace
+    fx_preview.note_write(store, effect_id, theme)
     result = {"ok": True, "saved": True, "id": effect_id, "theme": theme,
               "field": field, "spec": draft, "errors": [],
               "warnings": validation["warnings"], "working_path": str(path)}

@@ -43,6 +43,8 @@
 
 /* FX3: undo/redo and saved versions */
 .fxhistbar { margin-bottom: 6px; }
+.fxprevbar { margin: 6px 0; }
+.fxprevbar #tunerprevstatus { flex: 1; }
 .fxhistbar input[type="text"] { flex: 0 1 190px; min-width: 140px; }
 #tunerversions { display: flex; flex-direction: column; gap: 4px;
                  margin: 6px 0; }

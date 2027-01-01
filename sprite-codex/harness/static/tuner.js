@@ -168,6 +168,8 @@
       renderList();
       refreshHistory();
       listVersions();
+      refreshPreview();
+      watchPreview();
     } catch (err) {
       setStatus("error: " + err.message);
     }
@@ -383,6 +385,75 @@
       pre.textContent = "error: " + err.message;
     }
     $("tunerdiff").open = true;
+  }
+
+  // ------------------------------------------------- Godot preview (FX4)
+  // The scene watches working.json, so every edit, undo, redo and version
+  // restore reloads it on its own; these buttons only launch and stop it.
+  let prevTimer = null;
+
+  function renderPreviewStatus(data) {
+    const box = $("tunerprevstatus");
+    if (!box) return;
+    if (!data) { box.textContent = "preview not running"; return; }
+    const parts = [data.running ? ("preview running (pid " + data.pid + ")")
+                                : "preview not running"];
+    if (data.last_write) parts.push("last write " + data.last_write);
+    if (data.last_error) parts.push("error: " + data.last_error);
+    box.textContent = parts.join(" \u00b7 ");
+  }
+
+  function watchPreview() {
+    if (!tunerVisible()) {
+      if (prevTimer) { clearInterval(prevTimer); prevTimer = null; }
+      return;
+    }
+    if (!prevTimer) prevTimer = setInterval(refreshPreview, 2000);
+  }
+
+  async function refreshPreview() {
+    watchPreview();
+    if (!state.openId) { renderPreviewStatus(null); return; }
+    try {
+      renderPreviewStatus(await apiGet("/api/fx/preview_status?id=" +
+                                       encodeURIComponent(state.openId)));
+    } catch (err) {
+      renderPreviewStatus(null);
+    }
+  }
+
+  async function previewStart() {
+    if (!state.openId) { setStatus("open an effect first"); return; }
+    try {
+      const data = await api("/api/fx/preview_start", { id: state.openId });
+      renderPreviewStatus(data);
+      setStatus(data.reused ? "preview already open (pid " + data.pid + ")"
+                            : "preview launched (pid " + data.pid + ")");
+    } catch (err) {
+      setStatus("preview: " + err.message);
+    }
+  }
+
+  async function previewStop() {
+    if (!state.openId) return;
+    try {
+      const data = await api("/api/fx/preview_stop", { id: state.openId });
+      renderPreviewStatus(data);
+      setStatus(data.stopped ? "preview closed (pid " + data.pid_stopped + ")"
+                             : "no preview to stop");
+    } catch (err) {
+      setStatus("preview: " + err.message);
+    }
+  }
+
+  async function previewBuild() {
+    try {
+      setStatus("building the game project\u2026");
+      const data = await api("/api/fx/preview_build", {});
+      setStatus(data.ok ? "build ok" : "build failed (" + data.returncode + ")");
+    } catch (err) {
+      setStatus("build: " + err.message);
+    }
   }
 
   function tunerVisible() {
@@ -701,9 +772,13 @@
     updateValid();
   }
 
-  window.fxTuner = { refreshList: refreshList };
+  window.fxTuner = { refreshList: refreshList,
+                     refreshPreview: refreshPreview };
   $("tunerrefresh").addEventListener("click", refreshList);
   $("btntunercreate").addEventListener("click", createEffect);
+  $("tunerpreview").addEventListener("click", previewStart);
+  $("tunerpreviewstop").addEventListener("click", previewStop);
+  $("tunerpreviewbuild").addEventListener("click", previewBuild);
   $("tunerundo").addEventListener("click", () => step("undo"));
   $("tunerredo").addEventListener("click", () => step("redo"));
   $("tunersavever").addEventListener("click", saveVersion);
