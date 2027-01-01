@@ -51,6 +51,8 @@ import comfy_backend  # noqa: E402
 import concepts  # noqa: E402
 import parser  # noqa: E402
 import prompts  # noqa: E402
+import fx_api  # noqa: E402
+import fx_store  # noqa: E402
 
 HOST = os.environ.get("HARNESS_HOST", "127.0.0.1")
 PORT = int(os.environ.get("HARNESS_PORT", "8095"))
@@ -159,11 +161,14 @@ def parse_multipart(body: bytes, content_type: str):
 
 
 # ---------------------------------------------------------------- handler
-def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
+def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path,
+                 fx=None):
     runs_dir = Path(runs_dir)
     static_dir = Path(static_dir)
     uploads_dir = Path(uploads_dir)
     uploads_dir.mkdir(parents=True, exist_ok=True)
+    if fx is None:
+        fx = fx_store.FxStore()
 
     class HarnessHandler(BaseHTTPRequestHandler):
         server_version = "SpriteCodexHarness/1.0"
@@ -227,6 +232,10 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_concepts_list()
                 if path.startswith("/media/"):
                     return self._api_media(parsed.path[len("/media/"):])
+                if path in ("/api/fx/settings", "/api/fx/list"):
+                    status, obj = fx_api.handle(
+                        fx, "GET", path, query=parse_qs(parsed.query))
+                    return self._send_json(obj, status=status)
                 if path.startswith("/static/"):
                     return self._api_static(parsed.path[len("/static/"):])
                 return self._send_error_json(404, "not found")
@@ -740,6 +749,10 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
                     return self._api_curation()
                 if path == "/api/refine":
                     return self._api_refine()
+                if path.startswith("/api/fx/"):
+                    status, obj = fx_api.handle(
+                        fx, "POST", path, body=_read_json_body(self))
+                    return self._send_json(obj, status=status)
                 if path == "/api/concepts":
                     return self._api_concepts_upsert()
                 if path.startswith("/api/concepts/"):
@@ -919,13 +932,13 @@ def make_handler(manager, runs_dir: Path, static_dir: Path, uploads_dir: Path):
 
 
 def make_server(host=HOST, port=PORT, runs_dir=None, manager=None,
-                static_dir=None, uploads_dir=None):
+                static_dir=None, uploads_dir=None, fx=None):
     """Build (but do not serve) the harness HTTP server. Port 0 = ephemeral."""
     manager = manager if manager is not None else runner.MANAGER
     runs_dir = Path(runs_dir) if runs_dir is not None else Path(manager.runs_dir)
     static_dir = Path(static_dir) if static_dir is not None else STATIC_DIR
     uploads_dir = Path(uploads_dir) if uploads_dir is not None else UPLOADS_DIR
-    handler = make_handler(manager, runs_dir, static_dir, uploads_dir)
+    handler = make_handler(manager, runs_dir, static_dir, uploads_dir, fx=fx)
     httpd = ThreadingHTTPServer((host, port), handler)
     httpd.daemon_threads = True
     return httpd

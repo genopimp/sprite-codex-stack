@@ -356,6 +356,7 @@
      squashing each repeat into a square cell. */
   .previewbox.tileframe .tilewrap { aspect-ratio: 16 / 9; }
 </style>
+<link rel="stylesheet" href="/static/tuner.css">
 </head>
 <body>
 <header>
@@ -365,6 +366,7 @@
     <button type="button" class="toptab" data-top="concepts" id="topconcepts">Concepts</button>
     <button type="button" class="toptab on" data-top="run" id="toprun">Run</button>
     <button type="button" class="toptab" data-top="pool" id="toppool">Pool</button>
+    <button type="button" class="toptab" data-top="tuner" id="toptuner">Tuner</button>
   </nav>
 </header>
 <main>
@@ -580,6 +582,25 @@
     <span class="cstatus" id="cconceptcount"></span>
   </div>
   <div id="conceptcards"><div class="empty">No concepts yet. Generate with Qwen, import a JSON source, or send a Loop sprite here with &rarr; Concept.</div></div>
+</section>
+<section id="tunerview" hidden>
+  <div class="panel">
+    <h2>FX Tuner</h2>
+    <div class="fxtop">
+      <span class="cstatus" id="tunerstatus">Loading effects&hellip;</span>
+      <button type="button" class="small" id="tunerrefresh">Refresh</button>
+      <input type="text" id="tunernewid" placeholder="new effect id, e.g. power.my_spell">
+      <button type="button" class="small" id="btntunercreate">+ New effect</button>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Effects</h2>
+    <div id="tunerlist"><div class="empty">No effects loaded.</div></div>
+  </div>
+  <div class="panel">
+    <h2>Open effect <span id="tunervalid"></span></h2>
+    <pre id="tunerjson" class="fxjson">{}</pre>
+  </div>
 </section>
 <div id="toast"></div>
 <div id="pipTip"></div>
@@ -1660,16 +1681,19 @@ const CSTATE = { concepts: [], selected: new Set(), fresh: new Set(), busy: fals
 
 function setTopView(view) {
   const conceptsOn = view === "concepts";
+  const tunerOn = view === "tuner";
   $("conceptsview").hidden = !conceptsOn;
-  document.querySelector("main").hidden = conceptsOn;
-  if (!conceptsOn && (view === "run" || view === "pool")) {
+  $("tunerview").hidden = !tunerOn;
+  document.querySelector("main").hidden = conceptsOn || tunerOn;
+  if (!conceptsOn && !tunerOn && (view === "run" || view === "pool")) {
     state.view = view; renderPoolBar(); renderCards(true);
   }
   document.querySelectorAll(".toptab").forEach(t => {
-    const on = conceptsOn ? t.dataset.top === "concepts" : t.dataset.top === state.view;
+    const on = (conceptsOn || tunerOn) ? t.dataset.top === view : t.dataset.top === state.view;
     t.classList.toggle("on", on);
   });
   if (conceptsOn && !CSTATE.loaded) loadConcepts();
+  if (tunerOn && window.fxTuner) window.fxTuner.refreshList();
 }
 
 function cval(v) {
@@ -1994,5 +2018,6 @@ document.querySelectorAll(".scalebtn").forEach(b => b.addEventListener("click", 
 applyPreviewScale();
 
 </script>
+<script src="/static/tuner.js"></script>
 </body>
 </html>
